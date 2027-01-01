@@ -15,7 +15,7 @@ export default defineConfig(({ command, isPreview }) => ({
     rolldownOptions: {
       input: ["", "lyra/", "spectra/", "prism/", "check/"].map((path) =>
         resolve("apps", path + "index.html"),
-      ),
+      ).concat(resolve("apps", "prism", "classic.html")),
     },
   },
 }));

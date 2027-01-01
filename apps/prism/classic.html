@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<title>PRISM · Gesture Lab</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="prism" aria-label="PRISM interactive visual study">
+  <div class="surface" id="surface">
+    <video muted playsinline hidden></video>
+    <canvas class="image" aria-label="Interactive image"></canvas>
+    <canvas class="overlay" aria-hidden="true"></canvas>
+  </div>
+  <div class="frame" id="frame">
+    <header><a href="../" aria-label="Return to Gesture Lab">⫯ &nbsp; Gesture Lab</a><span>03 / 03 · Light</span><button id="help" aria-label="Show instructions">?</button></header>
+    <section class="intro" id="intro">
+      <small>VISUAL STUDY / 003</small>
+      <h1>PRISM<span>.</span></h1>
+      <p>Bend light. Open a window into color with the tips of your fingers.</p>
+      <div class="start-actions"><button id="start" class="primary">Start camera ↗</button><button id="demo">Explore demo</button></div>
+      <small class="privacy">LOCAL PROCESSING &nbsp; / &nbsp; NO RECORDING</small>
+    </section>
+    <div class="hud" id="hud" hidden>
+      <div class="label"><b>PRISM</b><span id="mode">DEMO</span></div>
+      <div class="effects" role="group" aria-label="Visual effects">
+        <button data-preset="0" aria-pressed="true">01 / Chromatic</button>
+        <button data-preset="1" aria-pressed="false">02 / Liquid</button>
+        <button data-preset="2" aria-pressed="false">03 / Thermal</button>
+      </div>
+      <div class="controls" role="group" aria-label="Experiment controls">
+        <button id="freeze">Freeze</button><button id="technical" aria-pressed="false">Technical</button><button id="fullscreen">Fullscreen</button><button id="stop">Exit</button>
+      </div>
+    </div>
+    <footer><output id="status" role="status" aria-live="polite">Ready to explore.</output><span>CHITVAN SHARMA / GESTURE LAB</span></footer>
+  </div>
+  <pre id="diagnostics" hidden></pre>
+  <button id="show-controls" hidden>Show controls · H</button>
+  <dialog id="guide">
+    <h2>Bend the image</h2>
+    <p>Camera: raise both hands, open the thumb and index finger on each hand, and position the four tips as the corners of a window. Move closer or spread your fingers to change the shape. If the window collapses, the image returns to neutral.</p>
+    <p>Demo: drag or tap to move the lens. Scroll or press +/− to resize.</p>
+    <p><kbd>1–3</kbd> Effects · <kbd>← →</kbd> Cycle · <kbd>Space</kbd> Freeze geometry · <kbd>R</kbd> Reset · <kbd>D</kbd> Technical · <kbd>F</kbd> Fullscreen · <kbd>H</kbd> Hide controls · <kbd>Esc</kbd> Exit camera</p>
+    <button id="close-guide">Continue</button>
+  </dialog>
+</main>
+<script type="module" src="./main.mjs"></script>
+</body>
+</html>
