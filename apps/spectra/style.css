@@ -1,0 +1,365 @@
+@import "../../packages/ui/base.css";
+:root {
+  --paper: #0b0e12;
+  --ink: #f0f3fa;
+  --dim: #9ca9b8;
+  --accent: #c7ccff;
+  color-scheme: dark;
+}
+body {
+  background:
+    radial-gradient(ellipse at 76% 25%, #1b202a 0, transparent 55%), #0b0e12;
+  max-width: 1500px;
+  --gutter: clamp(18px, 4vw, 64px);
+  padding-top: 0;
+}
+header.nav {
+  border-color: #292d36;
+  align-items: center;
+}
+.nav .small {
+  font-size: 13px;
+  color: #c7cfde;
+}
+.eyebrow,
+footer,
+.keys,
+.stage-label,
+.stage-index,
+.scan-hint,
+.diag,
+.privacy {
+  font:
+    11px/1.5 "SFMono-Regular",
+    Consolas,
+    monospace;
+  letter-spacing: 0.105em;
+  color: #9ba8bd;
+  text-transform: uppercase;
+}
+.accent {
+  color: #cfd2ff;
+}
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: #cbd1ff;
+  border-radius: 50%;
+  box-shadow: 0 0 10px #cbd1ff88;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.hero {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(28px, 4vw, 48px) 0 25px;
+}
+.hero h1 {
+  font-size: clamp(48px, 7vw, 100px);
+  font-weight: 500;
+  line-height: 0.98;
+  margin: 8px 0 0;
+  letter-spacing: -0.088em;
+}
+.hero h1 span {
+  color: #c9cfff;
+}
+.hero p {
+  font-size: clamp(13px, 1.25vw, 17px);
+  line-height: 1.6;
+  max-width: 31ch;
+  padding-bottom: 5px;
+}
+.experience {
+  border: 1px solid #353b49;
+  background: #080b0e;
+  box-shadow: 0 24px 85px #0006;
+}
+.viewport {
+  height: clamp(350px, 62svh, 750px);
+  position: relative;
+  overflow: hidden;
+  background: #0b1118;
+}
+.viewport video,
+.viewport canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.viewport video {
+  transform: scaleX(-1);
+}
+.viewport canvas {
+  z-index: 1;
+  touch-action: none;
+  cursor: crosshair;
+}
+.viewport canvas:focus-visible {
+  outline: 1px solid #cdd4ff;
+  outline-offset: -2px;
+}
+.stage-label {
+  position: absolute;
+  top: 22px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #0d121bc9;
+  border: 1px solid #3e48566b;
+  padding: 8px 11px;
+  z-index: 2;
+  pointer-events: none;
+  color: #e1e7fa;
+}
+.stage-label .divider {
+  height: 11px;
+  width: 1px;
+  background: #586474;
+  margin: 0 4px;
+}
+.stage-index {
+  position: absolute;
+  right: 24px;
+  top: 24px;
+  z-index: 2;
+  text-align: right;
+  font-size: 15px;
+  color: #d9e1ef;
+  pointer-events: none;
+}
+.stage-index span {
+  color: #c6bcfc;
+}
+.scan-hint {
+  position: absolute;
+  bottom: 23px;
+  left: 24px;
+  padding: 9px 12px;
+  border: 1px solid #b2b8e041;
+  background: #0a101ac6;
+  color: #d0d9e8;
+  pointer-events: none;
+  z-index: 2;
+}
+.diag {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  white-space: pre-line;
+  background: #0a111ce8;
+  padding: 12px 14px;
+  border: 1px solid #7380a95b;
+  color: #d4ddf7;
+  z-index: 3;
+  pointer-events: none;
+}
+.diag[hidden] {
+  display: none !important;
+}
+.rail {
+  padding: 17px 20px;
+  border-top: 1px solid #303540;
+  background: #10151c;
+}
+.status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 15px;
+  color: #cdd9ef;
+  font: 11px/1.45 monospace;
+  letter-spacing: 0.03em;
+}
+.privacy {
+  color: #94b6bb;
+  white-space: nowrap;
+  font-size: 10px;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.controls button {
+  letter-spacing: 0.01em;
+  font: 12px/1.2 monospace;
+  min-height: 38px;
+  padding: 9px 12px;
+  background: #191e29;
+  border: 1px solid #383f50;
+  border-radius: 4px;
+}
+.controls .primary {
+  background: #c9ceff;
+  color: #15172a;
+  border-color: #cdd2ff;
+  font-weight: 700;
+}
+.controls button:hover {
+  border-color: #bec9ff;
+  color: #e6e9ff;
+}
+.controls .primary:hover {
+  color: #15172a;
+}
+.controls button[aria-pressed="true"]:not(.primary) {
+  border-color: #c0c8ff;
+  color: #d8ddff;
+  background: #2c3044;
+}
+.controls label {
+  font: 11px/1.3 monospace;
+  color: #b0bacd;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.controls .size-label {
+  margin-left: auto;
+}
+.controls input[type="range"] {
+  width: 92px;
+  accent-color: #c7c9ff;
+}
+.controls input[type="checkbox"] {
+  accent-color: #c7c9ff;
+}
+.notes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 26px;
+  padding: 32px 0 17px;
+}
+.notes article {
+  border-top: 1px solid #303641;
+  padding-top: 18px;
+}
+.notes h2 {
+  font-size: clamp(24px, 3vw, 37px);
+  margin: 8px 0 7px;
+  letter-spacing: -0.06em;
+}
+.notes p {
+  font-size: 14px;
+  color: #a7b2c2;
+}
+.keys {
+  font-size: 10px;
+  margin: 10px 0 27px;
+  max-width: none;
+}
+footer {
+  font-size: 10px;
+  border-color: #2a303a;
+  margin-top: 15px;
+}
+.experience:fullscreen {
+  height: 100vh;
+  width: 100vw;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+}
+.experience:fullscreen .viewport {
+  height: auto;
+  flex: 1;
+}
+.experience.clean .stage-label,
+.experience.clean .stage-index,
+.experience.clean .scan-hint,
+.experience.clean .rail {
+  display: none;
+}
+.experience.clean .viewport {
+  height: clamp(350px, 76svh, 900px);
+}
+.experience.clean:fullscreen .viewport {
+  height: 100vh;
+}
+@media (max-width: 740px) {
+  .hero {
+    align-items: start;
+    flex-direction: column;
+  }
+  .hero p {
+    max-width: none;
+  }
+  .nav .eyebrow {
+    display: none;
+  }
+  .viewport {
+    height: clamp(300px, 56svh, 550px);
+  }
+  .rail {
+    padding: 12px;
+  }
+  .controls .size-label {
+    margin-left: 0;
+  }
+  .stage-label {
+    left: 12px;
+    top: 12px;
+    font-size: 9px;
+    padding: 5px 8px;
+  }
+  .stage-index {
+    right: 12px;
+    top: 12px;
+  }
+  .scan-hint {
+    left: 12px;
+    bottom: 12px;
+    font-size: 9px;
+  }
+  .diag {
+    bottom: 12px;
+    right: 12px;
+    font-size: 9px;
+  }
+  .notes {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .status {
+    flex-wrap: wrap;
+  }
+  .privacy {
+    font-size: 9px;
+  }
+  .controls button {
+    min-height: 42px;
+  }
+}
+
+.restore {
+  display: none;
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 4;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  padding: 7px 11px;
+  min-height: 36px;
+  background: #101720bb;
+  border: 1px solid #45495a;
+  color: #cdd2e7;
+  border-radius: 3px;
+}
+.experience.clean .restore {
+  display: inline-flex;
+  opacity: 0.45;
+}
+.experience.clean .restore:hover,
+.experience.clean .restore:focus-visible {
+  opacity: 1;
+}

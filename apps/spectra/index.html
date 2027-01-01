@@ -12,33 +12,129 @@
     <link rel="icon" href="data:," />
   </head>
   <body>
-    <header>
+    <header class="nav">
       <a class="brand" href="../">Gesture Lab</a
-      ><a href="../check/"
-        >Camera check <i class="arrow" aria-hidden="true"></i
-      ></a>
+      ><span class="eyebrow">02 / AUGMENTED REALITY</span
+      ><a class="small" href="../check/">Camera check ↗</a>
     </header>
-    <main class="aside" style="--accent: var(--spectra)">
-      <section class="copy">
-        <span class="meta">02 &nbsp; / &nbsp; Augmented reality</span>
-        <h1>SPECTRA</h1>
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow accent">
+            <span class="dot"></span> SPECTRA / STUDY 02
+          </div>
+          <h1>SPECTRA<span>.</span></h1>
+        </div>
         <p>
-          Move a scan window across your reflection to reveal an illustrated
-          skull and hand skeleton. The overlay is an artistic interpretation.
+          See beneath the surface.<br />An interactive study of anatomy,
+          perception and motion.
         </p>
-        <p>In development. You can test local tracking now.</p>
-        <a class="action" href="../check/"
-          >Check camera and tracking <i class="arrow" aria-hidden="true"></i></a
-        ><a href="../">Collection</a>
       </section>
-      <div data-art="spectra"></div>
+      <section
+        class="experience"
+        aria-label="Interactive anatomical illustration"
+      >
+        <div class="viewport" id="viewport">
+          <video playsinline muted></video
+          ><canvas
+            id="scan"
+            aria-label="Move the scan rectangle using pointer, touch, or arrow keys"
+            tabindex="0"
+          ></canvas>
+          <div class="stage-label">
+            <span class="dot"></span><span id="mode">DEMO / SYNTHETIC</span
+            ><span class="divider"></span><span>ILLUSTRATIVE</span>
+          </div>
+          <button
+            id="restore"
+            class="restore"
+            type="button"
+            aria-label="Show interface"
+          >
+            Show UI
+          </button>
+          <div class="stage-index" aria-hidden="true">
+            S.02<br /><span>—</span>
+          </div>
+          <div class="scan-hint" id="hint">Drag the window to explore</div>
+          <output class="diag" id="diag" hidden>Diagnostics</output>
+        </div>
+        <div class="rail">
+          <div class="status" role="status">
+            <span id="status">Demo ready · no camera access</span
+            ><span class="privacy">● LOCAL PROCESSING</span>
+          </div>
+          <div class="controls" aria-label="Scan controls">
+            <button id="camera" class="primary" type="button">
+              Start camera
+            </button>
+            <button id="demo" type="button" aria-pressed="true">Demo</button>
+            <button id="pause" type="button" disabled>Pause</button>
+            <button id="reset" type="button">Reset</button>
+            <button
+              id="fullscreen"
+              type="button"
+              aria-label="Toggle fullscreen"
+            >
+              Full screen
+            </button>
+            <button id="diagnostics" type="button" aria-pressed="false">
+              Diagnostics
+            </button>
+            <button id="clean" type="button" aria-pressed="false">
+              Hide UI
+            </button>
+            <label class="size-label" for="size"
+              >Window
+              <input type="range" min="120" max="440" value="272" id="size"
+            /></label>
+            <label class="split-label"
+              ><input type="checkbox" id="split" /> Split windows</label
+            >
+            <label class="split-label"
+              ><input type="checkbox" id="pointer" /> Pointer mode</label
+            >
+          </div>
+        </div>
+      </section>
+      <section class="notes">
+        <article>
+          <div class="eyebrow accent">01 / INTERACTION</div>
+          <h2>Draw a window.</h2>
+          <p>
+            Pinch with both hands and use the index fingers as opposite corners
+            of the scanning window. One hand makes a smaller window; split mode
+            gives each hand its own aperture.
+          </p>
+        </article>
+        <article>
+          <div class="eyebrow accent">02 / REGISTRATION</div>
+          <h2>Move naturally.</h2>
+          <p>
+            Face and hand landmarks align a procedural skull and articulated
+            finger bones, visible only inside the aperture. The demo works with
+            pointer, touch and keyboard.
+          </p>
+        </article>
+        <article>
+          <div class="eyebrow accent">03 / LIMITATIONS</div>
+          <h2>Not an X-ray.</h2>
+          <p>
+            This is an approximate artistic overlay, not imaging, diagnosis or
+            anatomical measurement. Your camera frames are processed on-device,
+            never recorded or uploaded.
+          </p>
+        </article>
+      </section>
+      <p class="keys">
+        Keyboard: arrows move · +/- resize · R reset · Space pause · D
+        diagnostics · H clean view · Escape stop camera / restore UI
+      </p>
     </main>
     <footer>
-      <span>Chitvan Sharma</span
-      ><span class="meta"
-        >Computer vision &nbsp; / &nbsp; Interaction studies</span
-      >
+      <span>GESTURE LAB · CHITVAN SHARMA</span
+      ><span>ORIGINAL PROCEDURAL ILLUSTRATIONS / NO MEDICAL CLAIMS</span>
     </footer>
-    <script type="module" src="/collection.ts"></script>
+    <script type="module" src="./main.ts"></script>
   </body>
 </html>
