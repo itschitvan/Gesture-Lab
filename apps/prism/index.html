@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'"
+    />
+    <title>PRISM · Gesture Lab</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="../">Gesture Lab</a
+      ><a href="../check/"
+        >Camera check <i class="arrow" aria-hidden="true"></i
+      ></a>
+    </header>
+    <main class="aside" style="--accent: var(--prism)">
+      <section class="copy">
+        <span class="meta">03 &nbsp; / &nbsp; Light</span>
+        <h1>PRISM</h1>
+        <p>
+          Bend a live image around your fingertip. Open and close a pinch to
+          separate its colours.
+        </p>
+        <p>In development. You can test local tracking now.</p>
+        <a class="action" href="../check/"
+          >Check camera and tracking <i class="arrow" aria-hidden="true"></i></a
+        ><a href="../">Collection</a>
+      </section>
+      <div data-art="prism"></div>
+    </main>
+    <footer>
+      <span>Chitvan Sharma</span
+      ><span class="meta"
+        >Computer vision &nbsp; / &nbsp; Interaction studies</span
+      >
+    </footer>
+    <script type="module" src="/collection.ts"></script>
+  </body>
+</html>

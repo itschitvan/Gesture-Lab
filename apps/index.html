@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'"
+    />
+    <title>Gesture Lab</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">Gesture Lab</a
+      ><a href="./check/"
+        >Camera check <i class="arrow" aria-hidden="true"></i
+      ></a>
+    </header>
+    <main>
+      <div class="intro">
+        <h1>Studies in gesture</h1>
+        <p>Interactive studies • development checkpoint</p>
+      </div>
+      <div class="collection">
+        <a class="plate" href="./lyra/" style="--accent: var(--lyra)"
+          ><span class="meta">01 &nbsp; / &nbsp; Sound</span>
+          <div data-art="lyra"></div>
+          <div class="line">
+            <h2>LYRA</h2>
+            <span aria-hidden="true"
+              ><i class="arrow" aria-hidden="true"></i
+            ></span>
+          </div>
+          <p>Pluck virtual strings with a fingertip.</p></a
+        ><a class="plate" href="./spectra/" style="--accent: var(--spectra)"
+          ><span class="meta">02 &nbsp; / &nbsp; Augmented reality</span>
+          <div data-art="spectra"></div>
+          <div class="line">
+            <h2>SPECTRA</h2>
+            <span aria-hidden="true"
+              ><i class="arrow" aria-hidden="true"></i
+            ></span>
+          </div>
+          <p>
+            Move a scan window across your reflection to reveal an illustrated
+            skull and hand skeleton.
+          </p></a
+        ><a class="plate" href="./prism/" style="--accent: var(--prism)"
+          ><span class="meta">03 &nbsp; / &nbsp; Light</span>
+          <div data-art="prism"></div>
+          <div class="line">
+            <h2>PRISM</h2>
+            <span aria-hidden="true"
+              ><i class="arrow" aria-hidden="true"></i
+            ></span>
+          </div>
+          <p>Bend a live image around your fingertip.</p></a
+        >
+      </div>
+    </main>
+    <footer>
+      <span>Chitvan Sharma</span
+      ><span class="meta"
+        >Computer vision &nbsp; / &nbsp; Interaction studies</span
+      >
+    </footer>
+    <script type="module" src="/collection.ts"></script>
+  </body>
+</html>

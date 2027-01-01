@@ -1,0 +1,32 @@
+{
+  "name": "gesture-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser-based experiments in musical interaction, augmented reality and real-time graphics.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12 <25"
+  },
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "predev": "npm run assets",
+    "dev": "vite",
+    "dev:lyra": "npm run dev -- --open /lyra/",
+    "dev:spectra": "npm run dev -- --open /spectra/",
+    "dev:prism": "npm run dev -- --open /prism/",
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "format": "prettier --write apps packages scripts tests docs *.md *.json *.mjs --ignore-path .prettierignore",
+    "build": "npm run check && npm run assets && vite build",
+    "preview": "vite preview",
+    "verify": "npm test && npm run build"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.6",
+    "typescript": "7.1.2",
+    "prettier": "3.10.3"
+  }
+}

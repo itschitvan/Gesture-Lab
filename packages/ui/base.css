@@ -1,0 +1,278 @@
+:root {
+  color-scheme: dark;
+  --ink: #f1f0eb;
+  --dim: #a8aaa9;
+  --rule: #333634;
+  --paper: #101111;
+  --lyra: #ffbf8d;
+  --spectra: #9adcd7;
+  --prism: #c1b0fd;
+  --gutter: clamp(20px, 5vw, 94px);
+  font-family: "Helvetica Neue", Arial, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 1900px;
+  margin: auto;
+  padding: 0 var(--gutter);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+header,
+footer,
+.line,
+.tools,
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+header,
+footer {
+  padding: 24px 0;
+  flex-wrap: wrap;
+}
+header {
+  border-bottom: 1px solid var(--rule);
+}
+footer {
+  border-top: 1px solid var(--rule);
+  color: var(--dim);
+  margin-top: auto;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover,
+button:hover {
+  color: var(--accent, var(--spectra));
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
+}
+.brand {
+  font-size: 21px;
+  letter-spacing: -0.055em;
+  font-weight: 600;
+  gap: 10px;
+}
+.brand:before {
+  content: "";
+  width: 26px;
+  height: 22px;
+  transform: skew(-18deg);
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 3px,
+    transparent 3px 6px
+  );
+}
+.meta,
+button,
+select,
+output {
+  font:
+    normal 12px/1.5 "SFMono-Regular",
+    Consolas,
+    monospace;
+  letter-spacing: 0.07em;
+}
+.meta {
+  text-transform: uppercase;
+  color: var(--dim);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  font-weight: 400;
+  letter-spacing: -0.06em;
+  line-height: 1.04;
+}
+h1 {
+  font-size: clamp(38px, 5vw, 80px);
+}
+h2 {
+  font-size: clamp(32px, 4.2vw, 74px);
+}
+p {
+  line-height: 1.5;
+  color: var(--dim);
+  max-width: 55ch;
+}
+button,
+select,
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #666;
+  background: transparent;
+  color: var(--ink);
+  padding: 11px 17px;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+button:disabled,
+select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+option {
+  background: var(--paper);
+}
+.tools {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.intro {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: clamp(28px, 5vh, 60px) 0;
+}
+.collection {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 0 38px;
+}
+.plate {
+  padding: 0 2.3vw;
+  border-left: 1px solid var(--rule);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.plate:first-child {
+  border: 0;
+  padding-left: 0;
+}
+.plate:last-child {
+  padding-right: 0;
+}
+.plate svg,
+.aside svg {
+  width: 100%;
+  height: clamp(230px, 38vh, 490px);
+  display: block;
+}
+.plate .meta,
+.aside .meta {
+  color: var(--accent);
+}
+.plate p {
+  font-size: 15px;
+}
+.plate .line span {
+  font-size: 25px;
+}
+.aside {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 6vw;
+  flex: 1;
+  padding: 40px 0;
+}
+.copy {
+  display: grid;
+  gap: 22px;
+  justify-items: start;
+}
+.check {
+  padding: 28px 0;
+  display: grid;
+  gap: 18px;
+}
+.stage {
+  height: clamp(260px, 51svh, 780px);
+  position: relative;
+  background: #090a0a;
+  border: 1px solid var(--rule);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stage video {
+  transform: scaleX(-1);
+}
+#status {
+  color: var(--spectra);
+}
+@media (max-width: 760px) {
+  .collection,
+  .aside {
+    grid-template-columns: 1fr;
+  }
+  .plate,
+  .plate:last-child,
+  .plate:first-child {
+    padding: 24px 0;
+    border: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .plate svg,
+  .aside svg {
+    height: 235px;
+  }
+  .meta {
+    font-size: 11px;
+  }
+  .aside .copy {
+    order: 2;
+  }
+  .line {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  header,
+  footer {
+    padding: 18px 0;
+    gap: 12px;
+  }
+  .tools {
+    gap: 10px;
+  }
+}
+.arrow {
+  display: inline-block;
+  width: 0.67em;
+  height: 0.67em;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  position: relative;
+  margin-left: 0.3em;
+}
+.arrow:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  transform-origin: top right;
+  transform: rotate(-45deg);
+  height: 1.5px;
+  width: 132%;
+  background: currentColor;
+}
