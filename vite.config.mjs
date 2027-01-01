@@ -13,9 +13,14 @@ export default defineConfig(({ command, isPreview }) => ({
     outDir: resolve("dist"),
     emptyOutDir: true,
     rolldownOptions: {
-      input: ["", "lyra/", "spectra/", "prism/", "check/"].map((path) =>
-        resolve("apps", path + "index.html"),
-      ),
+      input: [
+        "",
+        "lyra/",
+        "spectra/",
+        "spectra/volume/",
+        "prism/",
+        "check/",
+      ].map((path) => resolve("apps", path + "index.html")),
     },
   },
 }));

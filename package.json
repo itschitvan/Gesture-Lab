@@ -22,11 +22,13 @@
     "verify": "npm test && npm run build"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "1.5.0"
+    "@mediapipe/tasks-vision": "1.5.0",
+    "three": "0.185.0"
   },
   "devDependencies": {
-    "vite": "8.4.6",
+    "@types/three": "0.185.0",
+    "prettier": "3.10.3",
     "typescript": "7.1.2",
-    "prettier": "3.10.3"
+    "vite": "8.4.6"
   }
 }
