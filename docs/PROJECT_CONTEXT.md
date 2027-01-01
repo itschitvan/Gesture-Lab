@@ -1,6 +1,6 @@
 # Gesture Lab · shared project context
 
-Integrated foundation + LYRA checkpoint · 1 January 2027 · repository name **Gesture-Lab** · owner Chitvan Sharma
+Three-experiment integration checkpoint · 1 January 2027 · repository name **Gesture-Lab** · owner Chitvan Sharma
 
 Goal: a zero-cost portfolio of independently usable browser experiments. Target a standard webcam on a Windows laptop with 16 GB RAM and an RTX 2050. The actual browser GPU and camera mode must be measured. Explain decisions in everyday language and give exact file paths, commands and expected results.
 
@@ -8,8 +8,8 @@ Goal: a zero-cost portfolio of independently usable browser experiments. Target 
 | --------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------- |
 | 00 Master Planning & Architecture | Shared packages, build, home, review                               | Local foundation and diagnostic verified with simulated input | Real laptop check          |
 | 01 LYRA                           | Instrument, tests, documentation, Git and release preparation      | Recovered standalone prototype, integrated local-media route; simulated tests passed | Live camera and audio validation |
-| 02 SPECTRA                        | AR illustration, tests, documentation, Git and release preparation | Preview only                                                  | Face and hand registration |
-| 03 PRISM                          | GPU artwork, tests, documentation, Git and release preparation     | Preview only                                                  | Stable one-pass effect     |
+| 02 SPECTRA                        | AR illustration, tests, documentation, Git and release preparation | Fresh P0 prototype; geometry tests, compiled synthetic Canvas demo | Physical webcam validation |
+| 03 PRISM                          | GPU artwork, tests, documentation, Git and release preparation     | Fresh P0 prototype; geometry tests and actual GLSL masking checks | Physical webcam validation |
 
 **Working order** is LYRA → PRISM → SPECTRA. Numbering is the permanent exhibition order. Each chat starts from the newest integrated files. A chat does not automatically see files modified elsewhere. Give it the same checkout or the newest archive. Never merge three independent copies by replacing their root folders.
 

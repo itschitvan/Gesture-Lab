@@ -2,14 +2,20 @@
 
 Three browser experiments by Chitvan Sharma exploring how a hand can play a note, move a scan window or bend a live image.
 
-**Development checkpoint** · The collection, navigation, local camera check and recovered LYRA prototype are included. SPECTRA and PRISM remain preview pages until their independent implementation branches are available. No public deployment is claimed.
+**Development checkpoint** · All three interactive experiment implementations are included, with independent app directories and camera-free demo modes. LYRA is integrated from its original archive; SPECTRA and PRISM are fresh implementations from their original briefs, preserved on separate feature branches. All 24 combined automated tests and the five-entry production build passed. Physical webcam and laptop-performance verification remain open; no public deployment is claimed.
 
 | Page         | Intended interaction                                 | Development URL                             |
 | ------------ | ---------------------------------------------------- | ------------------------------------------- |
 | Camera check | Inspect hand or face landmarks and inference time    | [/check/](http://localhost:5173/check/)     |
 | 01 LYRA      | Play eight virtual strings by hand, pointer or keys 1–8               | [/lyra/](http://localhost:5173/lyra/)       |
-| 02 SPECTRA   | Reveal an illustrated skeleton inside a movable lens | [/spectra/](http://localhost:5173/spectra/) |
-| 03 PRISM     | Warp video and split colour channels with a pinch    | [/prism/](http://localhost:5173/prism/)     |
+| 02 SPECTRA   | Reveal simulated skull and hand bones inside a movable rectangular scan window | [/spectra/](http://localhost:5173/spectra/) |
+| 03 PRISM     | Four-fingertip lens with three local GPU effects    | [/prism/](http://localhost:5173/prism/)     |
+
+## Experiment documentation
+
+- [LYRA](apps/lyra/README.md) — gesture-controlled virtual harp.
+- [SPECTRA](apps/spectra/README.md) — illustrative, non-medical anatomical AR.
+- [PRISM](apps/prism/README.md) — local WebGL2 image effects.
 
 ## First run on Windows
 

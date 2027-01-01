@@ -14,3 +14,10 @@ Open checks include camera LED, actual mirroring during movement, laptop through
 - Node 24.24.0: nine foundation tests passed; LYRA crossing tests and both simulated control checks passed. Production type checking, pinned model checks and Vite build passed with /Gesture-Lab/ as the base.
 - Real-browser interaction remains unverified in this checkpoint because the Chromium executable was unavailable. Physical webcam, audible output and laptop performance are not claimed.
 - The independent SPECTRA and PRISM implementations have not yet been recovered from their development sessions. Both remain original foundation preview routes in this checkpoint. Do not overwrite their separate work.
+
+## Three-experiment integration · 1 January 2027
+
+- PRISM was rebuilt independently on feat/prism-rebuild (91c9e666bcc998ff2a3a1c5d2f815462aa27a607). Eight dedicated geometry tests and actual GLSL ES 3.0 rendering under Mesa OpenGL ES 3.2 passed: the three presets changed 4,080, 4,090 and 4,096 pixels inside a 64×64 test lens, and zero pixels outside for each.
+- SPECTRA was rebuilt independently on feat/spectra-rebuild (230133333d58fca5e27a3131c32b0d0f61e83023). Seven dedicated geometry tests and the compiled synthetic Canvas demo passed; the artistic skull and hand skeleton are illustrative 2D approximations, not medical imaging.
+- Combined source: 24/24 Node tests, TypeScript check, pinned local models and Vite five-entry production build passed. LYRA crossing tests, standalone controls and integrated simulated controls also passed.
+- Tests do not establish physical webcam accuracy, real browser interaction, audible output, real-world latency or target laptop performance; these remain explicit next gates. The original interrupted SPECTRA and PRISM Work-chat implementations were not exported; this integration preserves the fresh branch implementations and does not claim recovery.
