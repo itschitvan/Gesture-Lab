@@ -32,16 +32,16 @@ let trim = 0,
   blend = 0;
 let markers = true,
   skeleton = false,
-  capture = false,
-  missingSince = -1;
+  capture = false;
 const weights = [1, 0, 0, 0, 0, 0];
-let quad: Quad, home: Quad;
+let demo: Quad;
 let w = 0,
   h = 0,
   dpr = 1,
   quality = 1,
   t0 = 0,
   frames = 0,
+  ticks = 0,
   fps = 0,
   last = 0,
   clock = 0;
@@ -66,9 +66,9 @@ function resize() {
   overlay.height = Math.round(h * dpr);
   ctx.setTransform(overlay.width / w, 0, 0, overlay.height / h, 0, 0);
   if (changed) drag = null;
-  layout();
+  layout(changed);
 }
-function layout() {
+function layout(resetDemo = true) {
   const mobile = w <= h;
   const intro = mode === "home";
   const size = intro
@@ -87,12 +87,13 @@ function layout() {
       Math.max(0.06, Math.min(0.96, center.x + (x - 0.5) / scale.x)),
       Math.max(0.065, Math.min(0.93, center.y + (y - 0.5) / scale.y)),
     );
-  home = [
-    anchor(0.15, 0.659),
-    anchor(0.027, 0.345),
-    anchor(0.746, 0.18),
-    anchor(0.8, 0.524),
-  ];
+  if (mode === "demo" && resetDemo)
+    demo = [
+      anchor(0.15, 0.659),
+      anchor(0.027, 0.345),
+      anchor(0.746, 0.18),
+      anchor(0.8, 0.524),
+    ];
 }
 function wake() {
   dirty = true;
@@ -130,7 +131,7 @@ function reset() {
   trim = 0;
   markers = true;
   skeleton = capture = false;
-  missingSince = -1;
+  ctx.clearRect(0, 0, w, h);
   el("options").hidden = true;
   el("settings").setAttribute("aria-expanded", "false");
   frozen = technical = light = stretch = false;
@@ -141,7 +142,7 @@ function reset() {
     lastProjection = -1;
   }
   layout();
-  quad = home;
+  lastSample = null;
   clock = 0;
   body.classList.remove("conceal");
   choose(0);
@@ -158,7 +159,8 @@ function change(next: typeof mode, reason = "") {
   mode = next;
   body.dataset.mode = next;
   videoTime = -1;
-  if (image.naturalWidth) gpu.upload(image);
+  art.style.visibility = next === "camera" ? "hidden" : "";
+  if (next !== "camera" && image.naturalWidth) gpu.upload(image);
   reset();
   choose(selected);
   status.textContent = reason || status.textContent;
@@ -172,6 +174,8 @@ function change(next: typeof mode, reason = "") {
     }
     status.textContent = "Allow camera access to begin.";
     const session = (camera = new Camera());
+    // Show the actual mirrored stream while the first inference is pending.
+    art.before(session.video);
     void session.start(
       (error) => {
         if (session === camera) change("home", error);
@@ -186,7 +190,14 @@ function toggleFreeze() {
   if (camera && !camera.image) return;
   frozen = !frozen;
   if (frozen) freezeAt = performance.now();
-  if (camera) camera.paused = frozen;
+  if (camera) {
+    camera.paused = frozen;
+    if (!frozen) {
+      camera.reset();
+      lastProjection = -1;
+      lastSample = null;
+    }
+  }
   drag = null;
   status.textContent = frozen ? "Frozen · Press Space to resume" : "";
   updateTools();
@@ -328,15 +339,15 @@ overlay.onpointerdown = (e) => {
     body.classList.remove("conceal");
     return;
   }
-  if (mode === "home" || frozen || drag || camera) return;
+  if (mode !== "demo" || frozen || drag) return;
   const start = pointer(e);
-  const ds = quad.map((p) =>
+  const ds = demo.map((p) =>
     Math.hypot((p.x - start.x) * w, (p.y - start.y) * h),
   );
   const min = Math.min(...ds);
   drag = {
     start,
-    points: quad,
+    points: demo,
     index: min < 46 ? ds.indexOf(min) : -1,
     id: e.pointerId,
   };
@@ -354,7 +365,7 @@ overlay.onpointermove = (e) => {
     );
   const dx = limit(p.x - start.x, "x"),
     dy = limit(p.y - start.y, "y");
-  quad = points.map((a, i) =>
+  demo = points.map((a, i) =>
     index === -1
       ? pos(a.x + dx, a.y + dy)
       : i === index
@@ -447,14 +458,21 @@ function draw(now: number) {
   last = now;
   if (!t0) {
     t0 = now;
-    frames = -1;
+    frames = ticks = 0;
   }
   if (now - t0 >= 1000) {
     fps = (frames * 1000) / (now - t0);
-    frames = 0;
+    // With a stationary camera frame skipped draws are intentional.
+    // Size the canvas using the browser cadence, not detector throughput.
+    const cadence = (ticks * 1000) / (now - t0);
+    frames = ticks = 0;
     t0 = now;
     slow =
-      fps < 46 ? Math.max(0, slow) + 1 : fps > 57 ? Math.min(0, slow) - 1 : 0;
+      cadence < 46
+        ? Math.max(0, slow) + 1
+        : cadence > 57
+          ? Math.min(0, slow) - 1
+          : 0;
     if (slow <= -8 && quality < 1) {
       quality = Math.min(1, quality + 0.08);
       slow = 0;
@@ -466,16 +484,22 @@ function draw(now: number) {
       resize();
     }
   }
-  // On slow hardware prioritize the next camera pair over redundant animation.
+  ticks++;
+  // Only the mirrored video is visible during startup. Do not submit
+  // draws with the old portrait texture while waiting for a camera pair.
+  if (camera && !camera.image) {
+    raf = requestAnimationFrame(draw);
+    return;
+  }
+  // Without a new bitmap, only controls, capture and loss can change live pixels.
   if (
     camera &&
     camera.captured === videoTime &&
     !dirty &&
     !capture &&
-    (frozen || (camera.inference ?? 0) > 55) &&
-    weights[fx]! > 0.999 &&
-    Math.abs(blend - +stretch) < 0.001 &&
-    (frozen || camera.sampleTime(performance.now()) === videoTime)
+    (frozen ||
+      !lastSample?.quad ||
+      camera.sampleTime(performance.now()) === videoTime)
   ) {
     diagnostics(now, lastKind, lastSample);
     raf = requestAnimationFrame(draw);
@@ -483,37 +507,28 @@ function draw(now: number) {
   }
   dirty = false;
   frames++;
-  if (!frozen && gpu.backend !== "Canvas 2D") clock += dt * 0.001;
-  const k = reduced ? 1 : 1 - Math.exp(-dt / 90);
+  if (mode === "demo" && !frozen && gpu.backend !== "Canvas 2D")
+    clock += dt * 0.001;
+  const k = reduced || mode === "camera" ? 1 : 1 - Math.exp(-dt / 90);
   for (let i = 0; i < weights.length; i++) {
     const v = weights[i]!;
     weights[i] = v + ((i === fx ? 1 : 0) - v) * k;
   }
   blend += (+stretch - blend) * k;
-  let points: Point[] = quad,
-    dots: Point[] = quad,
+  let points: Point[] = mode === "demo" ? demo : [],
+    dots: Point[] = points,
     opacity = 1,
     origin = center,
     zoom = scale;
   let sample: ReturnType<Camera["hands"]["frame"]> | null = null;
-  if (mode === "home") {
-    points = home.map((p, i) =>
-      reduced || gpu.backend === "Canvas 2D"
-        ? p
-        : pos(
-            p.x + 0.007 * Math.sin(clock * 0.76 + i),
-            p.y + 0.014 * Math.sin(clock * 0.9 + i * 2),
-          ),
-    );
-    dots = points;
-  } else if (camera) {
-    points = [];
-    dots = [];
+  if (mode === "camera" && camera) {
     const image = camera.image;
     if (camera.ready && image) {
       if (videoTime !== camera.captured) {
         gpu.upload(image);
+        art.style.visibility = "";
         videoTime = camera.captured;
+        lastProjection = -1;
       }
       const { width, height } = image;
       const s = Math.max(w / width, h / height);
@@ -538,21 +553,15 @@ function draw(now: number) {
         lastProjection = projectionTime;
       }
       points = sample.quad ?? [];
-      dots = sample.quad ?? sample.dots;
+      dots = points;
       opacity = sample.fade;
-      if (points.length) missingSince = -1;
-      else if (missingSince < 0) missingSince = timestamp;
-      const msg = frozen
-        ? "Frozen · Press Space to resume"
-        : missingSince >= 0 && timestamp - missingSince > 850
-          ? "Keep both thumbs and index fingers in view."
-          : "";
+      const msg = frozen ? "Frozen · Press Space to resume" : "";
       if (msg !== status.textContent) status.textContent = msg;
     }
   }
   const kind = gpu.draw({
     ...material(points, sample, w, h, trim),
-    clock: reduced ? 0 : clock,
+    clock: mode === "demo" && !reduced ? clock : 0,
     points,
     center: origin,
     scale: zoom,
@@ -573,7 +582,7 @@ function draw(now: number) {
       points,
       sample,
       technical,
-      !camera,
+      mode === "demo",
       opacity,
       markers,
       skeleton,

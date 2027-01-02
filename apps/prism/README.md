@@ -1,4 +1,4 @@
-# PRISM V2 · Bend light.
+# PRISM V3 · Bend light.
 
 **Gesture Lab 03 · Chitvan Sharma**
 Pull a moving patch of colour across live video with four fingertips. The rest of the frame stays natural. Choose **Try demo** to move the corners of a studio portrait with a mouse or touch.
@@ -7,7 +7,7 @@ The Guide also opens [classic PRISM](CLASSIC.md), which retains Liquid, the orig
 
 ## Run on Windows
 
-1. Install Node.js 24 (24.12 or newer within the 24.x release line). Check out the feat/prism-v2 branch and open the repository folder containing package.json in VS Code.
+1. Install Node.js 24 (24.12 or newer within the 24.x release line). Check out the feat/prism-v3-finger-control branch and open the repository folder containing package.json in VS Code.
 2. Choose Terminal → New Terminal → Command Prompt. Run each command in that folder.
 
 ```cmd
@@ -18,7 +18,7 @@ npm run dev:prism
 
 The first setup downloads npm packages and checksum-pinned Google model assets. The development command opens PRISM. For a production check use `npm run preview` after verification and open the printed URL. In the full Gesture Lab build, add `prism/` after the site's base path. A double-clicked HTML file cannot run this source tree.
 
-3. In a current browser with WebGL 2 enabled, click **Start camera** and allow access. Raise both hands, palms facing the camera. Make an L with each thumb and index finger. Keep all four tips visible, then pull your hands apart. Close one pinch until the two dots meet to make a triangle. Close both for a line. Position the shape over your face to compare inside and outside alignment.
+3. In a current browser with WebGL 2 enabled, click **Start camera** and allow access. Open palms should leave the picture clear. Make an L with each thumb and index finger, letting the other fingers curl naturally. Keep all four tips visible, then pull your hands apart. Close one pinch until the two dots meet to make a triangle. Close both for a line. Position the shape over your face to compare inside and outside alignment.
 4. Try **Contour** and **Thermal**. In the demo, drag near a circle to move a single anchor or drag away from the circles to translate all four. Cross two edges to get a pair of triangles.
 
 | Key | Action |
@@ -44,7 +44,7 @@ A **landmark** is a point the pretrained hand detector estimates in a camera fra
 
 ### Camera and tracking
 
-The shared camera helper requests video only at an ideal 960 × 540 and 30 Hz. PRISM receives the actual image dimensions. It captures an immutable ImageBitmap capped at 960 pixels on its longest edge. The worker runs the pinned CPU Hand Landmarker in VIDEO mode and sends back **that same bitmap** with the detections. The render loop uploads the matching image once and updates the material independently. This avoids mixing older geometry with newer video. The tradeoff is that the displayed camera rate follows inference throughput.
+The shared camera helper requests video only at an ideal 960 × 540 and 30 Hz. PRISM receives the actual image dimensions. It captures an immutable ImageBitmap capped at 960 pixels on its longest edge. The worker runs the pinned CPU Hand Landmarker in VIDEO mode and sends back **that same bitmap** with the detections. The render loop uploads the matching image once. Only demo mode creates a preset shape and advances shader time. Live effects respond to the measured gesture and explicit controls. This avoids mixing older geometry with newer video. The tradeoff is that the displayed camera rate follows inference throughput.
 
 Only one inference may run at once. If frames arrive during inference, a flag tells PRISM to sample the latest video when the worker returns. No frame queue is retained. On worker startup failure PRISM attempts local main-thread inference. A stalled worker times out. Exiting stops camera tracks, terminates the worker and closes the bitmap. The worker restricts fetch to local assets because the SDK includes a periodic diagnostics request. The document restricts connections via CSP. No external inference, microphone or account is required.
 
@@ -52,7 +52,9 @@ Only one inference may run at once. If frames arrive during inference, a flag te
 
 **Identity and smoothing.** Compare both assignments using wrist and palm landmarks 0, 5, 9 and 17, a short velocity estimate and the confidence of the handedness label. That score measures the label only. A large isolated jump requires confirmation. All 21 XY pairs have separate One Euro filters with a shared cutoff per pair. Small motions are smoothed more strongly. High speed and rapid reversals raise the cutoff. Derivatives reset after a long gap. Pinches use aspect-correct distance divided by apparent palm size. They close below 0.18 and reopen at 0.29. The material responds to closure while the two tips remain independently attached.
 
-**Loss.** Slightly offscreen tips are allowed. Presence, detection and tracking thresholds are 0.40, 0.38 and 0.42. After a missed observation, hold the previous hand for 105 ms and fade it by 195 ms. Keep identity for up to 550 ms. A slow but successful pair stays aligned to its image. If the stream stalls the display gets a bounded grace period based on inference duration. A single neutral hint appears after 850 ms without a surface. Reset with R if identity becomes ambiguous after a complete overlap.
+**Intent.** The detector uses thresholds of 0.40 for presence, 0.38 for detection and 0.42 for tracking. LiveLens additionally checks label certainty (at least 0.60), hand size, joint geometry and finger extension in the aspect-correct camera plane. It requires two consecutive complete observations within 500 ms. One corner may already be pinched. Closing both corners is supported during an active gesture. There is no required direction, starting pinch, countdown or minimum pulling distance. The HUD reports waiting when two detections are present but the frame is unusable. All four raw tips and filtered anchors must fit inside the displayed crop.
+
+**Release.** An open hand, invalid pose or unreliable observation clears the surface and markers. On a missing detection only the previous complete shape can fade, ending 100 ms after its last valid sample in camera time. The remaining hand cannot drag it. A stalled image has a separate grace period of 90–220 ms before fading. Re-entry, reset and resume start with fresh samples. A complete overlap can temporarily hide the lens.
 
 ### Geometry and colour
 
@@ -69,11 +71,21 @@ The original reference includes green landmarks, red links, a fold around 2.7 s,
 - For optional Chromium tests install Python Playwright and its Chromium runtime. During `npm run dev`, run `python tests/prism-replay.py mirrored-recording.mp4`. It uses FFmpeg and real model inference on temporary frames at 30 Hz source timestamps. Override the development origin with PRISM_DEV.
 - During `npm run preview`, run `python tests/prism-camera.py hands.y4m` with a private, unmirrored two-hand Y4M input. It tests browser camera plumbing with file input, diagnostics, fullscreen, effect selection, a clean PNG, a 70-second run and track shutdown. PRISM_URL overrides the preview URL. Set CHROMIUM to use another executable or PRISM_SOFTWARE=1 for software WebGL. Keep private media outside the repository.
 
+For the Test Studio path, run these commands from the root in Windows Command Prompt.
+
+```cmd
+set LAB_BASE=/v2/prism/
+npm run verify
+npm run preview
+```
+
+Open the preview origin followed by `/v2/prism/prism/`. The first part is the deployment base and the final `prism/` is the app. To probe actual draw calls, run `python tests/prism-render.py open.y4m gesture.y4m` with a loop of two open palms and a loop of two framing hands. Add a third Y4M clip alternating these upright gestures to verify release and re-entry within the same session. Set PRISM_STUDIO to a locally served Test Studio chooser URL to test its card as well. The test observes actual worker replies, WebGL texture uploads, shader time and four corner uniforms before and after resize.
+
 ### Live acceptance check
 
 Start the camera in Chrome or Edge over localhost or HTTPS. Press D. Hold two L shapes still, stretch slowly and quickly, move diagonally, then cross and uncross. Inspect the raw, filtered and rendered coordinates in CSS pixels. Try both pinches, a brief occlusion, a longer exit and a return. Repeat after F and resizing, under front lighting and backlighting. D shows the render submissions per second, completed tracking updates, last inference duration and age since browser capture. Frame age excludes camera exposure and display scanout. Check the rate and age for at least 30 seconds on your own GPU. Press H for a clean view, P for a PNG and Escape to restore controls or exit. Confirm the camera LED turns off.
 
-See [V2 measurements and limitations](VERIFICATION.md).
+See [V3 regression results and V2 baseline](VERIFICATION.md).
 
 ## Limits, privacy and credits
 

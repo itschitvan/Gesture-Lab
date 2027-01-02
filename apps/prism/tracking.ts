@@ -225,3 +225,156 @@ export class Hands {
     return { live, map, dots, quad, fade, state };
   }
 }
+
+// A hand can frame a corner, close that corner, or release the lens.
+// Use distances in the camera plane, before mirroring and cover cropping.
+// No fixed up direction, left/right label, or calibration pose is required.
+function pose(hand: Detection, aspect: number, active: boolean) {
+  const p = hand.points;
+  const d = (i: number, j: number) => length(p[i]!, p[j]!, aspect);
+  const palm = Math.max(d(5, 17), 0.7 * d(0, 9));
+  // The detector has already applied its presence threshold. Reject
+  // uncertain labels too, but never use the label as a presence score.
+  if (!(hand.score >= 0.6 && hand.score <= 1) || palm < 0.045) return null;
+  for (const i of [4, 8]) {
+    const { x, y } = p[i]!;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  }
+  const reach = (tip: number) =>
+    d(tip, tip - 3) /
+    (d(tip, tip - 1) + d(tip - 1, tip - 2) + d(tip - 2, tip - 3));
+  // An extended spare digit (including an open palm or peace sign)
+  // means release. A folded fingertip can still point toward the camera.
+  for (const tip of [12, 16, 20]) {
+    if (
+      !Number.isFinite(reach(tip)) ||
+      (reach(tip) > 0.86 && d(0, tip) > 1.06 * d(0, tip - 2))
+    )
+      return null;
+  }
+  const index = d(5, 8) / palm;
+  // A tilted thumb foreshortens. Use a smaller release threshold
+  // than the entry threshold so rotation does not flicker at the boundary.
+  const thumb = d(5, 4) / palm;
+  const gap = d(4, 8) / palm;
+  if (!(
+    index > 0.48 &&
+    index < 2.25 &&
+    thumb > (active ? 0.39 : 0.45) &&
+    thumb < 2.2 &&
+    d(2, 4) > 0.34 * palm &&
+    d(2, 4) < 1.65 * palm &&
+    reach(8) > 0.64
+  ))
+    return null;
+  if (gap < 0.46) return "pinch";
+  if (reach(8) < 0.84 || index < 0.65 || thumb < (active ? 0.4 : 0.48))
+    return null;
+  return "frame";
+}
+
+const fadeMs = 100;
+const continuityMs = 500;
+
+// Hands is the low-level correspondence/filter tracker. Only complete,
+// simultaneous observations with gesture intent may enter the live lens.
+export class LiveLens {
+  private tracker = new Hands();
+  private last = -Infinity;
+  private active = false;
+  private lost = false;
+  private aspect = 0;
+  detected = 0;
+
+  get fading() {
+    return this.lost && this.active;
+  }
+  private clear() {
+    this.tracker = new Hands();
+    this.active = this.lost = false;
+  }
+  feed(input: Detection[], time: number, aspect = 1) {
+    if (!Number.isFinite(time) || time <= this.last) return;
+    this.last = time;
+    this.detected = input.filter(valid).length;
+    if (this.aspect !== aspect || time - this.tracker.last > continuityMs)
+      this.clear();
+    this.aspect = aspect;
+    if (
+      !Number.isFinite(aspect) ||
+      aspect <= 0 ||
+      this.detected !== input.length ||
+      input.length > 2
+    )
+      return this.clear();
+    const poses = input.map((hand) => pose(hand, aspect, this.active));
+    if (poses.includes(null)) return this.clear();
+    if (input.length < 2) {
+      // Never update one corner of a lost pair, or refresh its timestamp.
+      this.lost = true;
+      return;
+    }
+    if (this.lost) this.clear();
+    // Allow a triangle straight away. Two closed pinches can finish a
+    // gesture, but cannot summon a sheet from idle.
+    if (!this.active && !poses.includes("frame")) return this.clear();
+    const [a, b] = input;
+    if (
+      length(a!.points[0]!, b!.points[0]!, aspect) < 0.025 &&
+      length(a!.points[9]!, b!.points[9]!, aspect) < 0.025
+    )
+      return this.clear();
+    const previous = this.tracker.slots.slice();
+    this.tracker.feed(input, time, aspect);
+    for (const [i, current] of this.tracker.slots.entries()) {
+      if (!current || current.time !== time) return this.clear();
+      const old = previous[i];
+      if (!old) continue;
+      // Reject a single teleport, including tip-only glitches with a
+      // stationary wrist. Re-arm from fresh samples after discontinuity.
+      const limit =
+        Math.max(old.palm, current.palm) *
+        Math.min(3.2, 1.35 + (time - old.time) * 0.014);
+      const from = old.points[9]!,
+        to = current.points[9]!;
+      if (
+        length(from, to, aspect) > limit ||
+        [4, 8].some((j) => {
+          const tip = old.points[j]!;
+          const translated = {
+            x: tip.x + to.x - from.x,
+            y: tip.y + to.y - from.y,
+          };
+          return length(translated, current.points[j]!, aspect) > limit;
+        })
+      )
+        return this.clear();
+    }
+    this.active = previous.every(Boolean);
+  }
+
+  frame(time: number, source: Size, view: Size) {
+    const sample = this.tracker.frame(this.tracker.last, source, view);
+    const age = time - this.tracker.last;
+    const fade = clamp(1 - age / fadeMs);
+    const visible = (p: Point) => p.x >= 0 && p.y >= 0 && p.x <= 1 && p.y <= 1;
+    if (
+      !this.active ||
+      !(age >= 0 && fade > 0) ||
+      !sample.quad?.every(visible) ||
+      !sample.live.every(
+        (h) => h && [4, 8].every((i) => visible(sample.map(h.points[i]!))),
+      )
+    ) {
+      return {
+        ...sample,
+        live: [null, null],
+        dots: [],
+        quad: null,
+        fade: 0,
+        state: this.detected === 2 ? "waiting" : "searching",
+      };
+    }
+    return { ...sample, fade, state: age > 0 ? "fading" : "paired" };
+  }
+}

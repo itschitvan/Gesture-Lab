@@ -2,18 +2,26 @@
 Usage: python tests/prism-replay.py mirrored-recording.mp4
 Needs FFmpeg, Python Playwright and Chromium. JPEGs are temporary.
 """
+import argparse
 import base64
 import collections
 import os
 from pathlib import Path
 import statistics
 import subprocess
-import sys
 import tempfile
 
 from playwright.sync_api import sync_playwright
 
-video = Path(sys.argv[1]).resolve(strict=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("video", type=Path)
+parser.add_argument("--clean", nargs=2, action="append", type=int, default=[],
+                    help="Expect no lens in a zero-based [start, end) frame range.")
+parser.add_argument("--active", nargs=2, action="append", type=int, default=[],
+                    help="Require fresh paired anchors throughout [start, end).")
+options = parser.parse_args()
+video = options.video.resolve(strict=True)
+states = []
 stats = collections.Counter()
 times = []
 distances = []
@@ -30,8 +38,8 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
     page.goto(os.environ.get("PRISM_DEV", "http://localhost:5173") + "/prism/mark.svg")
     page.evaluate("""async () => {
       const {engine}=await import('/prism/engine.ts');
-      const {Hands}=await import('/prism/tracking.ts');
-      const hands=new Hands();
+      const {LiveLens}=await import('/prism/tracking.ts');
+      const hands=new LiveLens();
       window.controller=new AbortController();
       const runner=await engine(controller.signal);
       if(runner.backend!=="Worker") throw Error("Worker unavailable");
@@ -51,7 +59,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
               distances.push(Math.hypot((p.x-q.x)*width,(p.y-q.y)*height));
             }
           }
-          return {ms,state:sample.state,distances};
+          return {ms,state:sample.state,distances,visible:!!sample.quad};
         }finally {image.close()}
       };
     }""")
@@ -59,6 +67,7 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         data = base64.b64encode(frame.read_bytes()).decode("ascii")
         result = page.evaluate("args=>processSample(args)", [data, index])
         stats[result["state"]] += 1
+        states.append((result["state"], result["visible"]))
         times.append(result["ms"])
         distances.extend(result["distances"])
     page.evaluate("controller.abort()")
@@ -66,7 +75,17 @@ with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
 
 print("30 Hz source frames", len(times), dict(stats))
 print("Median inference, ms", round(statistics.median(times), 2))
+for expected, intervals in [("clean", options.clean), ("active", options.active)]:
+    for start, end in intervals:
+        if not 0 <= start < end <= len(states):
+            raise SystemExit(f"Invalid frame range {start} to {end}")
+        matched = sum(state == "paired" if expected == "active" else not visible
+                      for state, visible in states[start:end])
+        print(expected, start, end, matched, "/", end-start)
+        if matched != end-start:
+            raise SystemExit("Unexpected lens state")
 if distances:
+    print("p95 raw landmark to anchor, px", round(sorted(distances)[int(.95*(len(distances)-1))], 2))
     print("Median raw landmark to anchor, px", round(statistics.median(distances), 2))
-else:
+elif not options.clean:
     raise SystemExit("No paired detections")

@@ -39,6 +39,11 @@ body {
   overflow: hidden;
   height: 100dvh;
 }
+body > video {
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+body > video,
 canvas {
   position: fixed;
   inset: 0;

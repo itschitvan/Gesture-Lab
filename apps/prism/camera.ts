@@ -1,10 +1,10 @@
 import { openCamera, cameraMessage } from "../../packages/camera/index.ts";
 import { engine } from "./engine.ts";
-import { Hands } from "./tracking.ts";
+import { LiveLens } from "./tracking.ts";
 export class Camera {
   video = document.createElement("video");
   control = new AbortController();
-  hands = new Hands();
+  hands = new LiveLens();
   inference: number | null = null;
   paused = false;
   ready = false;
@@ -17,14 +17,13 @@ export class Camera {
   private revision = 0;
   reset() {
     this.revision++;
-    this.hands = new Hands();
+    this.hands = new LiveLens();
   }
   // Age in the displayed image, with bounded extra time if the stream stalls.
   sampleTime(now: number) {
-    const grace = Math.min(
-      1800,
-      Math.max(90, (this.inference ?? 0) * 1.7 + 32),
-    );
+    const grace = Math.min(220, Math.max(90, (this.inference ?? 0) * 1.7 + 32));
+    if (this.hands.fading)
+      return this.captured + Math.max(0, now - this.received);
     return this.captured + Math.max(0, now - this.received - grace);
   }
   async start(
@@ -163,6 +162,7 @@ export class Camera {
   }
   stop() {
     this.control.abort();
+    this.video.remove();
     this.image?.close();
     this.image = null;
     this.ready = false;
