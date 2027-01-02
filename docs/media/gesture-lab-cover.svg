@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 465" role="img">
+<title>Gesture Lab — three experiments in real-time hand interaction</title>
+<desc>Abstract vector illustrations of strings, an optical lens, and a scanning aperture.</desc>
+<defs>
+  <linearGradient id="base" x2="1" y2="1"><stop stop-color="#0d1017"/><stop offset="1" stop-color="#131924"/></linearGradient>
+  <linearGradient id="spectrum"><stop stop-color="#e6a6fc"/><stop offset=".48" stop-color="#879fff"/><stop offset="1" stop-color="#77e9df"/></linearGradient>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#b9c7df" stroke-opacity=".065" stroke-width="1"/></pattern>
+  <clipPath id="lens"><path d="M505 268 653 228 735 338 551 362Z"/></clipPath>
+</defs>
+<rect width="1260" height="465" rx="20" fill="url(#base)"/>
+<rect width="1260" height="465" rx="20" fill="url(#grid)"/>
+<path d="M42 43H1218M42 177H1218M42 407H1218" stroke="#303744"/>
+<g font-family="Arial,Helvetica,sans-serif">
+  <text x="42" y="30" font-size="13" letter-spacing="3" fill="#98a4b7">CHITVAN SHARMA  /  INTERACTION STUDIES</text>
+  <text x="1218" y="30" text-anchor="end" font-size="13" letter-spacing="2" fill="#98a4b7">FIELD NOTES · 01—03</text>
+  <text x="38" y="126" font-size="78" font-weight="700" letter-spacing="-4" fill="#f2f4f7">Gesture Lab.</text>
+  <text x="43" y="154" font-size="17" fill="#9eafc7" letter-spacing=".5">A camera. A pair of hands. Three ways to interact.</text>
+  <text x="1218" y="144" text-anchor="end" font-size="13" letter-spacing="2" fill="#7ce8de">BROWSER / REAL-TIME / LOCAL</text>
+</g>
+<g stroke="#303744" fill="#111722"><rect x="42" y="195" width="378" height="196" rx="9"/><rect x="441" y="195" width="378" height="196" rx="9"/><rect x="840" y="195" width="378" height="196" rx="9"/></g>
+<g font-family="Arial,Helvetica,sans-serif" font-size="13" letter-spacing="2">
+<text x="62" y="220" fill="#f2bb97">01 / SOUND</text><text x="461" y="220" fill="#c1afee">02 / OPTICS</text><text x="860" y="220" fill="#a2ded9">03 / VISION</text>
+</g>
+<g fill="none" stroke-linecap="round">
+<path d="M82 352 342 247M94 365 372 274M122 368 386 307M160 366 368 348" stroke="#d79c7e" stroke-opacity=".55" stroke-width="1.7"/>
+<path d="M94 365 Q200 334 230 310 T372 274" stroke="#ffd2aa" stroke-width="2.5"/>
+<circle cx="230" cy="310" r="7" stroke="#ffc6a0" stroke-width="1.6"/><circle cx="230" cy="310" r="17" stroke="#ffc6a0" stroke-opacity=".42"/><circle cx="230" cy="310" r="28" stroke="#ffc6a0" stroke-opacity=".17"/>
+<g clip-path="url(#lens)"><rect x="500" y="223" width="245" height="144" fill="#2b284a"/><path d="M465 341 760 220M475 357 771 236M482 374 779 253M493 390 788 269M505 405 799 284" stroke="url(#spectrum)" stroke-width="10" stroke-opacity=".8"/></g>
+<path d="M505 268 653 228 735 338 551 362Z" stroke="#e3dcff" stroke-width="2"/>
+<g fill="#e8e0ff" stroke="#8873cc"><circle cx="505" cy="268" r="5"/><circle cx="653" cy="228" r="5"/><circle cx="735" cy="338" r="5"/><circle cx="551" cy="362" r="5"/></g>
+<g stroke="#6b9ea1" stroke-opacity=".6" stroke-width="1.5"><path d="M993 347Q954 328 949 288Q950 243 995 242Q1040 243 1042 288Q1038 328 993 347Z"/><path d="M975 310Q993 324 1014 310M969 282Q977 274 986 282M1000 282Q1009 274 1018 282"/></g>
+<g stroke="#a2ded9" stroke-width="2.6"><path d="M912 273V252H933 M1056 252H1077V273 M1077 323V344H1056 M933 344H912V323"/><path d="M934 299H1056" stroke-opacity=".55" stroke-width="1"/></g>
+<g stroke="#b8e8e1" stroke-width="2"><path d="M1090 354L1116 323 1132 299 1139 280M1116 323 1126 296 1128 271M1116 323 1109 294 1099 278M1116 323 1096 311 1084 305"/><g fill="#b8e8e1"><circle cx="1116" cy="323" r="3"/><circle cx="1132" cy="299" r="3"/><circle cx="1126" cy="296" r="3"/><circle cx="1109" cy="294" r="3"/></g></g>
+</g>
+<g font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="700" fill="#f2f4f7">
+<text x="62" y="378">LYRA</text><text x="461" y="378">PRISM</text><text x="860" y="378">SPECTRA</text>
+</g>
+<text x="42" y="438" font-family="Arial,Helvetica,sans-serif" font-size="13" letter-spacing="2" fill="#98a4b7">CREATIVE CODING · COMPUTER VISION · HUMAN–COMPUTER INTERACTION</text>
+<text x="1218" y="438" text-anchor="end" font-family="Arial,Helvetica,sans-serif" font-size="12" fill="#98a4b7">CONCEPT ILLUSTRATIONS</text>
+</svg>
