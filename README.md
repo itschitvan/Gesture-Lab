@@ -16,9 +16,9 @@ What if a hand could become an instrument, a lens, or a way to explore an image?
 
 | Experiment | Interaction | Latest implementation |
 | :--- | :--- | :--- |
-| **01 — LYRA / Air harp** | Draw strings in mid-air with a pinch; brush across them to play. String length affects pitch, and the contact point changes the sound. | [V2 source & controls](../../tree/feature/lyra-v2-air-strings/apps/lyra) |
-| **02 — PRISM / Optical play** | Four fingertips define a flexible surface over the live camera. Six effects distort the interior while the surrounding image remains natural. | [V2 source & controls](../../tree/feat/prism-v2/apps/prism) |
-| **03 — SPECTRA / Scan window** | Draw and move persistent scan regions; facial and hand landmarks drive an illustrative skull and articulated hands. | [V2 source & controls](../../tree/feature/spectra-v2-registration/apps/spectra/volume) |
+| **LYRA / Air harp** | Draw strings in mid-air with a pinch; brush across them to play. String length affects pitch, and the contact point changes the sound. | [V2 source & controls](https://github.com/itschitvan/Gesture-Lab/tree/feature/lyra-v2-air-strings/apps/lyra) |
+| **PRISM / Optical play** | Four fingertips define a flexible surface over the live camera. Six effects distort the interior while the surrounding image remains natural. | [V2 source & controls](https://github.com/itschitvan/Gesture-Lab/tree/feat/prism-v2/apps/prism) |
+| **SPECTRA / Scan window** | Draw and move persistent scan regions; facial and hand landmarks drive an illustrative skull and articulated hands. | [V2 source & controls](https://github.com/itschitvan/Gesture-Lab/tree/feature/spectra-v2-registration/apps/spectra/volume) |
 
 SPECTRA is an artistic simulation, not X-ray imaging or a diagnostic tool. PRISM's thermal palette maps image brightness, not physical temperature.
 
@@ -50,8 +50,8 @@ All three use pretrained MediaPipe landmarks; they do not train a new machine-le
 | :--- | :---: | :--- |
 | Integrated baseline (`main`) | 24 passing | TypeScript, model checksums, static production build |
 | LYRA V2 | 32 passing | Tracking and string geometry, camera/video replay and interaction checks |
-| PRISM V2 | 40 passing | [Mask pixel checks, tracking benchmarks and replay](../../blob/feat/prism-v2/apps/prism/VERIFICATION.md) |
-| SPECTRA V2 | 46 passing | [Geometry, registration, clipping and offline replay](../../blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#verification) |
+| PRISM V2 | 40 passing | [Mask pixel checks, tracking benchmarks and replay](https://github.com/itschitvan/Gesture-Lab/blob/feat/prism-v2/apps/prism/VERIFICATION.md) |
+| SPECTRA V2 | 46 passing | [Geometry, registration, clipping and offline replay](https://github.com/itschitvan/Gesture-Lab/blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#verification) |
 
 These are separate branch-level results, not a single combined test suite. All three V2 branches have passing production builds. Real webcam alignment, audible latency and GPU performance on target hardware still require validation; recorded replay and synthetic tests are not ground truth for real-world accuracy.
 
@@ -109,7 +109,7 @@ docs/            Architecture, verification and credits
 
 The experiments request video only after explicit permission. Processing happens locally in the browser and no camera footage is uploaded or retained by the application. The initial model and dependency downloads are pinned; the app restricts runtime connections to the serving origin.
 
-MediaPipe provides the pretrained models; the SPECTRA V2 mesh includes credited [BodyParts3D-derived artwork](../../blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#assets) under its stated terms, and PRISM's demo art is credited in its [project documentation](../../blob/feat/prism-v2/apps/prism/README.md#limits-privacy-and-credits). Preserve all third-party notices and asset credits.
+MediaPipe provides the pretrained models; the SPECTRA V2 mesh includes credited [BodyParts3D-derived artwork](https://github.com/itschitvan/Gesture-Lab/blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#assets) under its stated terms, and PRISM's demo art is credited in its [project documentation](https://github.com/itschitvan/Gesture-Lab/blob/feat/prism-v2/apps/prism/README.md#limits-privacy-and-credits). Preserve all third-party notices and asset credits.
 
 The original code has not been granted an open-source license. Review code and asset distribution permissions before redistributing.
 
