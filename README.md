@@ -1,54 +1,120 @@
+<p align="center">
+  <img src="docs/media/gesture-lab-cover.svg" alt="Gesture Lab: LYRA, PRISM and SPECTRA" width="100%">
+</p>
+
 # Gesture Lab
 
-Three browser experiments by Chitvan Sharma exploring how a hand can play a note, move a scan window or bend a live image.
+**Three experiments at the intersection of computer vision, creative coding and human–computer interaction.**
 
-**Development checkpoint** · All three interactive experiment implementations are included, with independent app directories and camera-free demo modes. LYRA is integrated from its original archive; SPECTRA and PRISM are fresh implementations from their original briefs, preserved on separate feature branches. All 24 combined automated tests and the five-entry production build passed. Physical webcam and laptop-performance verification remain open; no public deployment is claimed.
+What if a hand could become an instrument, a lens, or a way to explore an image? Gesture Lab turns a standard webcam into an interface for sound, image manipulation and simulated anatomical visualization. The experiments run entirely in the browser, without specialized sensors or a paid inference service.
 
-| Page         | Intended interaction                                 | Development URL                             |
-| ------------ | ---------------------------------------------------- | ------------------------------------------- |
-| Camera check | Inspect hand or face landmarks and inference time    | [/check/](http://localhost:5173/check/)     |
-| 01 LYRA      | Play eight virtual strings by hand, pointer or keys 1–8               | [/lyra/](http://localhost:5173/lyra/)       |
-| 02 SPECTRA   | Reveal simulated skull and hand bones inside a movable rectangular scan window | [/spectra/](http://localhost:5173/spectra/) |
-| 03 PRISM     | Four-fingertip lens with three local GPU effects    | [/prism/](http://localhost:5173/prism/)     |
+`TypeScript` · `MediaPipe` · `Web Audio` · `WebGL 2` · `Three.js` · `Vite`
 
-## Experiment documentation
+---
 
-- [LYRA](apps/lyra/README.md) — gesture-controlled virtual harp.
-- [SPECTRA](apps/spectra/README.md) — illustrative, non-medical anatomical AR.
-- [PRISM](apps/prism/README.md) — local WebGL2 image effects.
+## The experiments
 
-## First run on Windows
+| Experiment | Interaction | Latest implementation |
+| :--- | :--- | :--- |
+| **01 — LYRA / Air harp** | Draw strings in mid-air with a pinch; brush across them to play. String length affects pitch, and the contact point changes the sound. | [V2 source & controls](../../tree/feature/lyra-v2-air-strings/apps/lyra) |
+| **02 — PRISM / Optical play** | Four fingertips define a flexible surface over the live camera. Six effects distort the interior while the surrounding image remains natural. | [V2 source & controls](../../tree/feat/prism-v2/apps/prism) |
+| **03 — SPECTRA / Scan window** | Draw and move persistent scan regions; facial and hand landmarks drive an illustrative skull and articulated hands. | [V2 source & controls](../../tree/feature/spectra-v2-registration/apps/spectra/volume) |
 
-1. Install the Windows x64 installer for [Node.js 24 LTS](https://nodejs.org/dist/latest-v24.x/) (24.12 or newer within 24.x), [VS Code](https://code.visualstudio.com/) and [Git for Windows](https://git-scm.com/download/win). Keep npm enabled in the Node installer. Restart VS Code after installing.
-2. Right-click the ZIP in Downloads. Choose **Extract All**. Open VS Code → File → Open Folder. Choose the inner **gesture-lab** folder where you can see **package.json** and **apps** together. Opening an HTML file directly will skip the build tools.
-3. Select Terminal → New Terminal. Use the arrow beside **+** to open **Command Prompt**. Run each line from the project folder.
+SPECTRA is an artistic simulation, not X-ray imaging or a diagnostic tool. PRISM's thermal palette maps image brightness, not physical temperature.
 
-```cmd
-node -v
-npm -v
-git --version
-dir package.json
+## Inside the lab
+
+The difficult part of camera-based interaction is not detecting a hand; it is making the response feel attached to that hand even when detection runs slower than rendering.
+
+```mermaid
+flowchart LR
+    A[Webcam frame] --> B[Local landmark inference]
+    B --> C[Projection and temporal filtering]
+    C --> D[Gesture recognition]
+    D --> E[LYRA: audio and strings]
+    D --> F[PRISM: local image shader]
+    D --> G[SPECTRA: registered anatomy]
+```
+
+The three V2 implementations investigate different parts of this problem:
+
+- **LYRA** — adaptive hand tracking in a worker, swept-segment collisions and contact-dependent modal synthesis for playable virtual strings.
+- **PRISM** — frame-synchronized tracking, persistent fingertip identity and GPU mask geometry that handles convex, concave and crossed shapes.
+- **SPECTRA** — synchronized face and hand workers, skull pose registration, depth masking and independently movable scan windows.
+
+All three use pretrained MediaPipe landmarks; they do not train a new machine-learning model. The custom work concerns how camera data becomes a usable, responsive interaction.
+
+## Engineering and verification
+
+| Build | Automated checks | Further evidence |
+| :--- | :---: | :--- |
+| Integrated baseline (`main`) | 24 passing | TypeScript, model checksums, static production build |
+| LYRA V2 | 32 passing | Tracking and string geometry, camera/video replay and interaction checks |
+| PRISM V2 | 40 passing | [Mask pixel checks, tracking benchmarks and replay](../../blob/feat/prism-v2/apps/prism/VERIFICATION.md) |
+| SPECTRA V2 | 46 passing | [Geometry, registration, clipping and offline replay](../../blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#verification) |
+
+These are separate branch-level results, not a single combined test suite. All three V2 branches have passing production builds. Real webcam alignment, audible latency and GPU performance on target hardware still require validation; recorded replay and synthetic tests are not ground truth for real-world accuracy.
+
+## Run it
+
+Use [Node.js 24](https://nodejs.org/) (24.12+ within the 24.x line) and Git. To run the integrated baseline:
+
+```sh
+git clone https://github.com/itschitvan/Gesture-Lab.git
+cd Gesture-Lab
 npm ci
 npm run verify
 npm run dev
 ```
 
-Expect Node v24.x, npm and Git version numbers, then a listing for package.json. The clean install reads exact versions from the lockfile. Verification runs tests, type checking and a production build. The first build or development start needs internet for two model downloads. Subsequent starts verify cached files. No account, key or environment file required.
+For the latest independent V2 experiments, check out the corresponding branch in a clean checkout, then install and run:
 
-4. Keep the terminal open. Click the Local URL printed by Vite, normally [localhost](http://localhost:5173/). Choose **Camera check → Hand → Start camera → Allow**. Hold up one open hand. The dots should line up with the mirrored image. Move right, then left. Press **Esc** and check that the webcam light goes out. Select **Face** and start again. Switch tabs and return to confirm the camera stopped.
-5. Press Ctrl+C in the terminal to stop the server. Run `npm run preview` after a build and open the printed URL ending in `/Gesture-Lab/`. This checks what the static host will serve. Use the port Vite prints if the default is busy.
+| Experiment | Branch | Command |
+| :--- | :--- | :--- |
+| LYRA | `feature/lyra-v2-air-strings` | `npm run dev:lyra` |
+| PRISM | `feat/prism-v2` | `npm run dev:prism` |
+| SPECTRA | `feature/spectra-v2-registration` | `npm run dev:spectra` |
 
-If npm is missing, restart VS Code and confirm Node is installed. If access is blocked, use the site controls beside Chrome’s address bar to reset Camera, then reload. Close other video apps if the webcam is busy. If the model download fails, confirm network access to storage.googleapis.com and rerun `npm run assets`. Never remove a checksum to force a download.
+For example:
 
-## Development map
+```sh
+git switch feature/lyra-v2-air-strings
+npm ci
+npm run dev:lyra
+```
 
-- [Current decisions and status](docs/PROJECT_CONTEXT.md)
-- [System design and interfaces](docs/ARCHITECTURE.md)
-- [Build order, acceptance tests and measurement protocols](docs/ROADMAP.md)
-- [Instructions for the three experiment chats](docs/HANDOFF.md)
-- [Verification record](docs/VERIFICATION.md) · [Sources and asset permissions](docs/ATTRIBUTION.md)
-- [Contribution workflow](CONTRIBUTING.md)
+Open the localhost URL Vite prints in Chrome or Edge. Allow camera access, or try the camera-free demonstration. Stop a session or press Escape before opening another experiment. First setup needs network access for pinned models and dependencies; run `npm run assets` if that download fails. No API key or environment secrets are needed.
 
-**Privacy.** The check uses video only after Start. Browser-side detection uses pretrained Google models. No recording, account, microphone or camera upload. A same-origin connection policy blocks external SDK metrics in the tested browser. The package and model downloads happen during setup.
+## Repository
 
-**Release status.** No open-source license has been granted for the original code. Review the proposed MIT license and model redistribution terms before publishing. Do not infer permission for third-party assets from a future code license.
+```text
+apps/
+  lyra/          Sound and gesture interactions
+  prism/         Local optical effects
+  spectra/       Simulated anatomical visualization
+  check/         Camera and landmark diagnostics
+packages/
+  camera/        Camera permission and lifecycle
+  vision/        Local model inference
+  gestures/      Projection and input geometry
+  ui/            Shared visual components
+scripts/         Model assets and build support
+tests/           Regression tests
+docs/            Architecture, verification and credits
+```
+
+[Architecture](docs/ARCHITECTURE.md) · [Verification log](docs/VERIFICATION.md) · [Contribution workflow](CONTRIBUTING.md) · [Credits and dependencies](docs/ATTRIBUTION.md)
+
+## Privacy and credits
+
+The experiments request video only after explicit permission. Processing happens locally in the browser and no camera footage is uploaded or retained by the application. The initial model and dependency downloads are pinned; the app restricts runtime connections to the serving origin.
+
+MediaPipe provides the pretrained models; the SPECTRA V2 mesh includes credited [BodyParts3D-derived artwork](../../blob/feature/spectra-v2-registration/apps/spectra/volume/README.md#assets) under its stated terms, and PRISM's demo art is credited in its [project documentation](../../blob/feat/prism-v2/apps/prism/README.md#limits-privacy-and-credits). Preserve all third-party notices and asset credits.
+
+The original code has not been granted an open-source license. Review code and asset distribution permissions before redistributing.
+
+---
+
+**Chitvan Sharma** · [GitHub](https://github.com/itschitvan) · [LinkedIn](https://www.linkedin.com/in/chitvan-sharma-2482b5276/)
+
+<sub>Personal interaction studies · Computer Science and Engineering (Data Science)</sub>
