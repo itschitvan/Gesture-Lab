@@ -1,210 +1,490 @@
-import {detector} from '../../packages/gestures/cross.mjs'
-import {openCamera, cameraMessage} from '../../packages/camera/index.ts'
-const $=q=>document.querySelector(q), canvas=$('canvas'), c=canvas.getContext('2d'), video=$('video'), diag=$('pre')
-const engine=detector(), notes=['C4','D4','E4','G4','A4','C5','D5','E5']
-let cameraController
-let ac,master,compress,voices=[],muted=false,active='',paused=false,model,session=0, tips=[],waves=[],wrists=[],W,H,X,Y,A,B
-function resize(){
- W=innerWidth;H=innerHeight
- const r=Math.min(devicePixelRatio,2)
- canvas.width=W*r;canvas.height=H*r;c.scale(r,r)
- X=W*.115;A=W-2*X;Y=H*.08;B=H*(W<680?.68:.78)
- clearMotion()
+import { camera } from "./camera.mjs";
+import { Tracker, cover } from "./tracking.mjs";
+import { Instrument, tips } from "./instrument.mjs";
+import { Harp } from "./audio.mjs";
+import { cameraMessage } from "../../packages/camera/index.ts";
+const $ = (q) => document.querySelector(q),
+  canvas = $("canvas:last-of-type"),
+  c = canvas.getContext("2d"),
+  feed = $("#feed"),
+  bg = feed.getContext("2d"),
+  diag = $("pre"),
+  video = $("video");
+let W,
+  H,
+  session,
+  audio,
+  active,
+  paused,
+  muted,
+  erase,
+  locked,
+  tracker,
+  hands = [],
+  lastFrame = 0,
+  delegate = "",
+  ms = 0,
+  age = 0,
+  frames = 0,
+  updates = 0,
+  last = 0,
+  hider,
+  notes = 0;
+const harp = new Instrument(innerWidth, innerHeight, play);
+function volume() {
+  audio?.volume(muted ? 0 : $("input").value / 100);
+  $("#mute").textContent = muted ? "Unmute" : "Mute";
 }
-function clearMotion(){engine.reset();tips=[];wrists=[];waves=[]}
-resize();addEventListener('resize',resize)
-function volume(){
- if(ac)master.gain.setTargetAtTime(muted?0:$('input').value/100,ac.currentTime,.009)
- $('#mute').textContent=muted?'Unmute':'Mute'
+function play(s, u, power, delay = 0) {
+  if (!running()) return;
+  notes++;
+  s.waves.push({ u, power, t: performance.now() + delay });
+  if (!muted) audio.pluck(s, u, Math.abs(power), delay, $("select").value);
 }
-$('input').oninput=volume
-function initAudio(){
- if(!ac){
-  ac=new AudioContext({latencyHint:'interactive'})
-  master=ac.createGain();compress=ac.createDynamicsCompressor()
-  compress.threshold.value=-14;compress.ratio.value=8
-  compress.connect(master).connect(ac.destination);volume()
- }
- return ac.resume()
+function reset() {
+  harp.resetMotion();
+  hands = [];
+  tracker = new Tracker();
 }
-function stopVoice(v){
- v.g.gain.setTargetAtTime(0,ac.currentTime,.005)
- v.osc.forEach(o=>o.stop(ac.currentTime+.035))
-}
-function reset(){clearMotion();voices.forEach(stopVoice);voices=[]}
-function pluck({i,x=.5,v=2},delay=0){
- if(!active||paused||$('dialog').open)return
- const power=Math.min(1,.23+Math.abs(v)*.21)
- waves.push({i,x,v:power*Math.sign(v),t:performance.now()+delay})
- if(muted)return
- if(voices.length>=16)stopVoice(voices.shift())
- const t=ac.currentTime+delay/1000,g=ac.createGain(),pan=ac.createStereoPanner()
- pan.pan.value=(x-.5)*.85;g.connect(pan).connect(compress)
- const voice={g,osc:[]};voices.push(voice)
- const f=261.6256*2**([0,2,4,7,9,12,14,16][i]/12)
- ;[1,.39,.18,.09,.04].forEach((amp,k)=>{
-  const o=ac.createOscillator(),e=ac.createGain()
-  o.frequency.value=f*(k+1)*(1+k*k*.00022)
-  e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(.19*amp*power*(k?power:1),t+.004)
-  e.gain.exponentialRampToValueAtTime(.00001,t+3.1/(1+k*.86))
-  o.connect(e).connect(g);o.start(t);o.stop(t+3.15);voice.osc.push(o)
-  if(!k)o.onended=()=>{g.disconnect();pan.disconnect();voices=voices.filter(a=>a!==voice)}
- })
-}
-let infer=0,gesture=0,lastVideo=-1,lastScan=0
-function processPoints(points,t){
- const start=performance.now(), result=engine.frame(points,t)
- tips=result.tips
- for(const h of result.hits)pluck(h,Math.min(32,h.t-result.hits[0].t))
- gesture=performance.now()-start
-}
-function scan(t){
- if(video.readyState<2||video.currentTime===lastVideo||t-lastScan<32)return
- lastScan=t;lastVideo=video.currentTime
- const start=performance.now(),hands=model.detectForVideo(video,start).landmarks
- infer=performance.now()-start
- const scale=Math.max(W/video.videoWidth,H/video.videoHeight)
- const point=p=>({x:.5+(.5-p.x)*video.videoWidth*scale/A,y:(H/2-Y+(p.y-.5)*video.videoHeight*scale)/B})
- const now=hands.map(h=>point(h[0])),dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)
- if(now.length!==wrists.length)engine.reset()
- else if(now.length===2){
-  const cost=j=>dist(now[j],wrists[0])+dist(now[1-j],wrists[1])
-  if(Math.abs(cost(0)-cost(1))<.08)engine.reset()
-  if(cost(1)<cost(0)){now.reverse();hands.reverse()}
- }
- if(now.some((p,j)=>wrists[j]&&dist(p,wrists[j])>.2))engine.reset()
- wrists=now
- processPoints(hands.flatMap((h,j)=>[4,8,12,16,20].map(k=>({...point(h[k]),id:j*21+k}))),t)
-}
-const status=$('#status')
-function release(){cameraController?.abort();cameraController=undefined}
-function exit(message='Camera frames stay on your device.'){
- session++;active='';reset();release();model?.close();model=null
- $('nav').hidden=true;$('main').hidden=$('footer').hidden=$('header').hidden=false
- $('#mode').textContent='Experiment  01 / 03';status.textContent=message
- diag.hidden=true;$('#start').disabled=false
-}
-async function start(camera){
- const id=++session
- try{
-  await initAudio()
-  if(id!==session)return
-  release();model?.close();model=null
-  if(camera){
-   $('#start').disabled=true
-   status.textContent='Allow camera access or choose the demo.'
-   cameraController=new AbortController()
-   const signal=cameraController.signal
-   await openCamera(video,signal,()=>{if(id===session)exit('Camera disconnected. Try again.')})
-   if(id!==session)return
-   status.textContent='Loading hand tracking… You can still switch to demo.'
-   const {FilesetResolver,HandLandmarker}=await import('@mediapipe/tasks-vision')
-   const base=import.meta.env.BASE_URL
-   const vision=await FilesetResolver.forVisionTasks(base+'wasm')
-   if(id!==session || signal.aborted)return
-   const tracker=await HandLandmarker.createFromOptions(vision,{runningMode:'VIDEO',numHands:2,baseOptions:{modelAssetPath:base+'models/hand.task',delegate:'CPU'}})
-   if(id!==session){tracker.close();return}
-   model=tracker
+function resize() {
+  W = harp.w = innerWidth;
+  H = harp.h = innerHeight;
+  const r = Math.min(devicePixelRatio, 2);
+  for (const layer of [canvas, feed]) {
+    layer.width = Math.round(W * r);
+    layer.height = Math.round(H * r);
+    layer
+      .getContext("2d")
+      .setTransform(layer.width / W, 0, 0, layer.height / H, 0, 0);
   }
-  active=camera?'Camera':'Demo';paused=false;$('#pause').textContent='Pause'
-  $('#mode').textContent=camera?'LYRA / Move up or down':'LYRA / Drag or play 1–8'
-  $('main').hidden=$('footer').hidden=true;$('nav').hidden=false;$('#start').disabled=false
-  clearMotion()
- }catch(e){if(id===session)exit(e.name==='NotAllowedError'?'Camera blocked. Allow access in site settings or try demo.':cameraMessage(e)+' You can also try the demo.')}
+  reset();
 }
-$('#start').onclick=()=>start(true);$('#demo').onclick=()=>start(false)
-$('#exit').onclick=()=>exit()
-$('#reset').onclick=reset
-$('#mute').onclick=()=>{muted=!muted;volume()}
-$('#pause').onclick=()=>{paused=!paused;reset();$('#pause').textContent=paused?'Resume':'Pause'}
-$('#full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{$('#full').textContent='Use F11'}}
-$('#help').onclick=()=>{reset();$('dialog').showModal()}
-$('dialog button').onclick=()=>$('dialog').close()
-addEventListener('keydown',e=>{
- if(!active||e.repeat||$('dialog').open)return
- const k=e.key.toLowerCase()
- if(k===' '&&e.target.matches('button:focus-visible')&&e.target!==$('#pause'))return
- const action={' ':'pause',m:'mute',r:'reset',f:'full'}[k]
- if(action){e.preventDefault();$('#'+action).click()}
- if(k==='h'||k==='escape')$('header').hidden=$('nav').hidden=k==='h'&&!$('nav').hidden
- if(k==='d')diag.hidden=!diag.hidden
- if(/^[1-8]$/.test(k))pluck({i:+k-1})
-})
-canvas.onpointerdown=e=>{
- if(active!=='Demo'||paused)return
- canvas.setPointerCapture(e.pointerId);engine.reset();canvas.onpointermove(e)
+resize();
+addEventListener("resize", resize);
+video.onresize = reset;
+function running() {
+  return active && !paused && !$("dialog").open;
 }
-canvas.onpointermove=e=>{
- if(active==='Demo'&&!paused&&canvas.hasPointerCapture(e.pointerId))
- processPoints([{x:(e.clientX-X)/A,y:(e.clientY-Y)/B,id:e.pointerId}],performance.now())
+function present(data, device) {
+  const { frame, t } = data;
+  const crop = cover(W, H, frame.width, frame.height);
+  bg.save();
+  bg.translate(W / 2, H / 2);
+  bg.scale(-1, 1);
+  bg.drawImage(
+    frame,
+    -crop.width / 2,
+    -crop.height / 2,
+    crop.width,
+    crop.height,
+  );
+  bg.restore();
+  frame.close();
+  if (!active) activate("Camera");
+  hands = tracker.update(data, t, crop);
+  harp.update(hands, t, erase, locked);
+  lastFrame = performance.now();
+  delegate = device;
+  ms = data.ms;
+  age = lastFrame - t;
+  updates++;
 }
-canvas.onlostpointercapture=()=>{if(active==='Demo'){tips=[];engine.reset()}}
-video.onresize=clearMotion
-addEventListener('pagehide',()=>exit())
-document.onvisibilitychange=()=>{if(document.hidden)exit()}
-function dot(x,y,r,color){
- c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
+function controls() {
+  clearTimeout(hider);
+  document.body.classList.remove("quiet");
+  if (running() && !erase)
+    hider = setTimeout(() => document.body.classList.add("quiet"), 3200);
 }
-function intro(t){
- const mobile=W<680
- c.save()
- if(mobile){c.translate(-.32*W,0);c.scale(1,.5)}
- c.globalCompositeOperation='lighter'
- const gradient=c.createLinearGradient(.44*W,0,W,0)
- gradient.addColorStop(0,'#45558600');gradient.addColorStop(.33,'#79dafa');gradient.addColorStop(.67,'#a491fb');gradient.addColorStop(1,'#ffbc8a')
- c.strokeStyle=gradient
- for(let j=0;j<120;j++){
-  const u=j/120
-  c.globalAlpha=j%15===0?.94:.17
-  c.lineWidth=j%15===0?1.25:.65;c.beginPath()
-  for(let k=0;k<=180;k++){
-   const x=k/180,y=.48+.35*Math.sin(5*x+u*2.8+t*.00033)*Math.sin(3.14*x)+.14*(u-.5)
-   const px=W*(.42+.69*x),py=y*H
-   c.lineTo(px,py)
-   if(j%15===0&&k===55+j/3){c.stroke();dot(px,py,2.5,'#e4eeff');c.beginPath();c.moveTo(px,py)}
+function mode() {
+  $("#mode").textContent = erase
+    ? "Delete · Click or pinch a string"
+    : locked
+      ? "LYRA / Play only"
+      : active === "Camera"
+        ? "LYRA  /  Pinch to draw"
+        : "LYRA  /  Drag to draw · Hover to play";
+  $("#erase").setAttribute("aria-pressed", String(erase));
+  $("#lock").setAttribute("aria-pressed", String(locked));
+  controls();
+}
+function activate(type) {
+  active = type;
+  paused = erase = locked = false;
+  notes = frames = updates = ms = age = 0;
+  last = performance.now();
+  document.body.className = "play";
+  $("#pause").textContent = "Pause";
+  $("main").hidden = $("footer").hidden = true;
+  $("nav").hidden = false;
+  mode();
+}
+function exit(message = "Camera frames stay on your device.", keep = false) {
+  session?.abort();
+  session = null;
+  active = null;
+  paused = false;
+  reset();
+  if (!keep) {
+    harp.strings = [];
+    harp.history = [];
   }
-  c.stroke()
- }
- c.restore()
+  audio?.silence();
+  audio?.ctx.close();
+  audio = null;
+  bg.clearRect(0, 0, W, H);
+  clearTimeout(hider);
+  document.body.className = "";
+  $("dialog").close();
+  $("nav").hidden = diag.hidden = true;
+  $("main").hidden = $("footer").hidden = false;
+  $("#mode").textContent = "Experiment  01 / 03";
+  $("#status").textContent = message;
+  $("#start").disabled = false;
 }
-function draw(t){
- waves=waves.filter(w=>t-w.t<1400)
- c.font='12px monospace'
- notes.forEach((note,i)=>{
-  const y=Y+B*(8-i)/9, list=waves.filter(w=>w.i===i&&w.t<=t)
-  const color=['#ffd5ad','#e7c6ff','#cebaff','#b3baff','#accfff','#b4e5ff','#a8f2f9','#f3fbff'][i]
-  c.strokeStyle=color;c.shadowColor=color;c.shadowBlur=list.length?14:4;c.lineWidth=list.length?1.8:1
-  c.beginPath()
-  for(let j=0;j<=120;j++){
-   const u=j/120
-   let d=0
-   for(const w of list){
-    const a=(t-w.t)/1000
-    for(let n=1;n<=7;n++)d+=.05*B*w.v*Math.sin(Math.PI*n*u)*Math.sin(Math.PI*n*w.x)*Math.cos(52*n*a)*Math.exp(-(4+n)*a)/(n*n)
-   }
-   c.lineTo(X+A*u,y+Math.max(-.05*B,Math.min(.05*B,d)))
+async function start(cam) {
+  session?.abort();
+  session = new AbortController();
+  const { signal } = session;
+  try {
+    audio ??= new Harp();
+    await audio.ctx.resume();
+    if (signal.aborted) return;
+    volume();
+    reset();
+    if (!cam) {
+      activate("Pointer");
+      return;
+    }
+    $("#start").disabled = true;
+    $("#status").textContent = "Allow camera access · Loading local tracking…";
+    await camera(
+      video,
+      signal,
+      present,
+      (msg) => exit(msg, true),
+      () => !paused && !$("dialog").open,
+    );
+  } catch (e) {
+    if (!signal.aborted) exit(cameraMessage(e), true);
   }
-  c.stroke();dot(X,y,2.7,color);dot(X+A,y,2.7,color);c.shadowBlur=0
-  c.fillText(note,X-29,y+4);c.fillText(i+1,X+A+13,y+4)
-  for(const w of list)if(t-w.t<300){c.globalAlpha=1-(t-w.t)/300;dot(X+A*w.x,y,3+(t-w.t)*.035,color);c.globalAlpha=1}
- })
- for(const p of tips){
-  dot(X+p.x*A,Y+p.y*B,10,'#b7e7ff33');dot(X+p.x*A,Y+p.y*B,3,'white')
-  if(!diag.hidden)dot(X+p.rx*A,Y+p.ry*B,2,'orange')
- }
 }
-let frames=0,last=0
-function render(t){
- requestAnimationFrame(render)
- c.clearRect(0,0,W,H)
- if(!active){intro(t);return}
- if(model&&!paused&&!$('dialog').open)try{scan(t)}catch{exit('Tracking interrupted. Restart or try demo.');return}
- draw(t)
- if(paused){c.fillStyle='#060919aa';c.fillRect(0,0,W,H);c.fillStyle='white';c.fillText('PAUSED  /  Space to resume',W/2-90,H/2)}
- frames++
- if(t-last>=1000){
-  diag.textContent=Math.round(1000*frames/(t-last))+' fps   inference '+infer.toFixed(1)+' ms   gestures '+gesture.toFixed(2)+' ms   voices '+voices.length
-  frames=0;last=t
- }
+$("#start").onclick = () => start(true);
+$("#demo").onclick = () => start(false);
+$("#exit").onclick = () => exit();
+$("#pause").onclick = () => {
+  paused = !paused;
+  reset();
+  audio.silence();
+  $("#pause").textContent = paused ? "Resume" : "Pause";
+  controls();
+};
+$("#undo").onclick = () => harp.undo();
+$("#reset").onclick = () => {
+  harp.edit([]);
+  audio.silence();
+  erase = locked = false;
+  mode();
+};
+$("#lock").onclick = () => {
+  locked = !locked;
+  erase = false;
+  reset();
+  mode();
+};
+$("#erase").onclick = () => {
+  erase = !erase;
+  locked = false;
+  reset();
+  mode();
+};
+$("#mute").onclick = () => {
+  muted = !muted;
+  volume();
+};
+$("input").oninput = volume;
+$("#debug").onclick = () => (diag.hidden = !diag.hidden);
+$("#full").onclick = async () => {
+  try {
+    await (document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen());
+  } catch {
+    $("#full").textContent = "Use F11";
+  }
+};
+$("#help").onclick = () => {
+  reset();
+  audio.silence();
+  $("dialog").showModal();
+  controls();
+};
+$("dialog button").onclick = () => $("dialog").close();
+$("dialog").onclose = controls;
+addEventListener("pagehide", () => exit());
+document.onvisibilitychange = () => {
+  if (document.hidden) exit(undefined, true);
+};
+addEventListener("pointermove", () => {
+  if (active) controls();
+});
+addEventListener("pointerdown", () => {
+  if (active) {
+    controls();
+    audio.ctx.resume();
+  }
+});
+addEventListener("keydown", (e) => {
+  if (
+    !active ||
+    e.repeat ||
+    $("dialog").open ||
+    e.target.matches("select,input")
+  )
+    return;
+  audio.ctx.resume();
+  const k = e.key.toLowerCase();
+  if (k === " " && e.target.matches("button:focus-visible")) return;
+  const action = { " ": "pause", m: "mute", z: "undo", f: "full", d: "debug" }[
+    k
+  ];
+  if (action) {
+    e.preventDefault();
+    $("#" + action).click();
+  }
+  if (k === "h") {
+    clearTimeout(hider);
+    document.body.classList.toggle("quiet");
+  }
+  if (k === "escape") {
+    erase = false;
+    mode();
+  }
+  if (/^[1-9]$/.test(k) && harp.strings[k - 1])
+    play(harp.strings[k - 1], 0.5, 0.7);
+});
+const point = (e) => ({ x: e.clientX, y: e.clientY });
+canvas.onpointerdown = (e) => {
+  if (!running()) return;
+  if (erase) {
+    harp.remove(point(e));
+    return;
+  }
+  if (active !== "Pointer" || locked) return;
+  canvas.setPointerCapture(e.pointerId);
+  harp.cursors.clear();
+  harp.drafts.set(e.pointerId, { a: point(e), b: point(e) });
+};
+canvas.onpointermove = (e) => {
+  if (!running() || active !== "Pointer" || erase) return;
+  const d = harp.drafts.get(e.pointerId);
+  if (d) d.b = point(e);
+  else harp.move(e.pointerId, point(e), e.timeStamp);
+};
+canvas.onpointerup = (e) => {
+  if (active !== "Pointer") return;
+  const d = harp.drafts.get(e.pointerId);
+  if (!d) return;
+  d.b = point(e);
+  if (Math.hypot(d.a.x - d.b.x, d.a.y - d.b.y) < 6) {
+    const hit = harp.nearest(d.b);
+    if (hit) play(hit.s, hit.u, 0.7);
+  } else harp.finish(d);
+  harp.drafts.delete(e.pointerId);
+};
+canvas.onlostpointercapture = (e) => {
+  if (active === "Pointer") harp.drafts.delete(e.pointerId);
+};
+function dot(x, y, r, color) {
+  c.fillStyle = color;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
 }
-requestAnimationFrame(render)
+function intro(t) {
+  const mobile = W < 680;
+  c.save();
+  if (mobile) {
+    c.translate(-0.32 * W, 0);
+    c.scale(1, 0.5);
+  }
+  c.globalCompositeOperation = "lighter";
+  const gradient = c.createLinearGradient(0.44 * W, 0, W, 0);
+  gradient.addColorStop(0, "#45558600");
+  gradient.addColorStop(0.33, "#79dafa");
+  gradient.addColorStop(0.67, "#a491fb");
+  gradient.addColorStop(1, "#ffbc8a");
+  c.strokeStyle = gradient;
+  for (let j = 0; j < 120; j++) {
+    const u = j / 120;
+    c.globalAlpha = j % 15 === 0 ? 0.94 : 0.17;
+    c.lineWidth = j % 15 === 0 ? 1.25 : 0.65;
+    c.beginPath();
+    for (let k = 0; k <= 180; k++) {
+      const x = k / 180,
+        y =
+          0.48 +
+          0.35 * Math.sin(5 * x + u * 2.8 + t * 0.00033) * Math.sin(3.14 * x) +
+          0.14 * (u - 0.5);
+      const px = W * (0.42 + 0.69 * x),
+        py = y * H;
+      c.lineTo(px, py);
+      if (j % 15 === 0 && k === 55 + j / 3) {
+        c.stroke();
+        dot(px, py, 2.5, "#e4eeff");
+        c.beginPath();
+        c.moveTo(px, py);
+      }
+    }
+    c.stroke();
+  }
+  c.restore();
+}
+function string(s, t, preview = false) {
+  const a = harp.screen(s.a),
+    b = harp.screen(s.b),
+    dx = b.x - a.x,
+    dy = b.y - a.y,
+    len = Math.hypot(dx, dy);
+  const color = erase
+    ? "#ffac96"
+    : preview
+      ? "#fff3b2"
+      : "hsl(" + (184 + (90 * (s.a.x + s.b.x)) / 2) + " 100% 82%)";
+  c.save();
+  c.translate(a.x, a.y);
+  c.rotate(Math.atan2(dy, dx));
+  s.waves = s.waves.filter((w) => t - w.t < 1250);
+  const modes = new Float32Array(11);
+  for (const w of s.waves) {
+    const age = (t - w.t) / 1000;
+    if (age < 0) continue;
+    for (let n = 1; n <= 10; n++)
+      modes[n] +=
+        (Math.min(31, len * 0.16) *
+          w.power *
+          Math.sin(Math.PI * n * w.u) *
+          Math.cos((38 + Math.sqrt(s.f)) * n * age) *
+          Math.exp(-(4 + 0.46 * n) * age)) /
+        (n * n);
+  }
+  c.beginPath();
+  c.moveTo(0, 0);
+  if (s.waves.length)
+    for (let j = 1; j < 100; j++) {
+      let y = 0;
+      for (let n = 1; n <= 10; n++)
+        y += modes[n] * Math.sin((Math.PI * n * j) / 100);
+      c.lineTo((len * j) / 100, y);
+    }
+  c.lineTo(len, 0);
+  c.lineWidth = preview ? 2 : 1.5;
+  c.strokeStyle = color;
+  c.shadowColor = color;
+  c.shadowBlur = 8;
+  c.stroke();
+  c.lineWidth = 0.65;
+  c.strokeStyle = "white";
+  c.stroke();
+  for (const x of [0, len]) {
+    dot(x, 0, preview ? 6 : 4, color);
+    dot(x, 0, 2, "white");
+  }
+  for (const w of s.waves) {
+    const f = (t - w.t) / 360;
+    if (f < 0 || f >= 1) continue;
+    c.globalAlpha = 1 - f;
+    for (const sign of [-1, 1]) {
+      const x = w.u + sign * f;
+      if (x >= 0 && x <= 1) dot(x * len, 0, 3, "white");
+    }
+  }
+  c.restore();
+  if (s.length < 0.038) return;
+  c.save();
+  c.textAlign = "center";
+  c.font = "italic 14px Georgia";
+  c.shadowColor = "black";
+  c.shadowBlur = 4;
+  c.fillStyle = "white";
+  c.fillText(s.name, (a.x + b.x) / 2, (a.y + b.y) / 2 - 10);
+  c.restore();
+}
+function render(t) {
+  requestAnimationFrame(render);
+  c.clearRect(0, 0, W, H);
+  if (!active) {
+    if (!session) intro(t);
+    return;
+  }
+  if (
+    active === "Camera" &&
+    running() &&
+    t - lastFrame > 300 &&
+    (hands.length || harp.drafts.size)
+  )
+    reset();
+  for (const s of harp.strings) string(s, t);
+  for (const d of harp.previews()) string(harp.line(d.a, d.b), t, true);
+  for (const h of hands) {
+    if (!diag.hidden)
+      for (const [i, p] of h.p.entries()) {
+        dot(p.x, p.y, 2, "orange");
+        c.fillStyle = "white";
+        c.fillText(i, p.x + 3, p.y);
+      }
+    for (const i of tips) {
+      const p = h.points[i];
+      dot(p.x, p.y, i === 8 ? 9 : 5, h.closed ? "#ffcf6877" : "#8cdcff55");
+      dot(p.x, p.y, i === 8 ? 3 : 2, "white");
+    }
+  }
+  if (paused) {
+    c.fillStyle = "#060919aa";
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = "white";
+    c.fillText("PAUSED  /  Space to resume", W / 2 - 80, H / 2);
+  }
+  frames++;
+  if (t - last >= 1000) {
+    diag.textContent = [
+      active + " " + (active === "Camera" ? delegate : ""),
+      Math.round((1000 * frames) / (t - last)) +
+        " render fps · " +
+        Math.round((1000 * updates) / (t - last)) +
+        " tracking fps",
+      ms.toFixed(1) +
+        " ms inference · " +
+        age.toFixed(1) +
+        " ms sample to result",
+      harp.strings.length +
+        " strings · " +
+        notes +
+        " notes · " +
+        audio.ctx.state,
+      ...hands.map(
+        (h) =>
+          "#" +
+          h.id +
+          " " +
+          (erase
+            ? "delete"
+            : harp.pair
+              ? "stretch"
+              : h.closed
+                ? "pinch"
+                : "play") +
+          " " +
+          h.ratio.toFixed(2) +
+          " · handedness " +
+          (h.score?.toFixed(2) ?? "n/a") +
+          " · index " +
+          Math.round(h.points[8].x) +
+          "," +
+          Math.round(h.points[8].y),
+      ),
+    ].join("\n");
+    frames = updates = 0;
+    last = t;
+  }
+}
+requestAnimationFrame(render);

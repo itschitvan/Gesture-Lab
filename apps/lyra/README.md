@@ -1,35 +1,36 @@
-# LYRA · Play sound.
-Gesture Lab 01 by Chitvan Sharma. First playable prototype.
+# LYRA V2 · Air harp
 
-Open LYRA.html in Chrome or Edge and select Try without camera. Drag vertically through the strings or use number keys 1–8. For camera mode, use localhost or HTTPS with internet access. Allow video access and move a fingertip vertically while keeping other fingers clear. Exit releases the camera. Pause silences and suspends tracking but keeps video open. Switching tabs ends the session.
+From the repository root use Node 24.12 or later in the 24 series.
 
-## Build from the extracted gesture-lab directory
-Install Node.js 22 or newer. No npm dependencies. Run these commands in the folder containing apps and packages.
+    npm ci
+    npm run dev:lyra
 
-    node apps/lyra/build.mjs
-    node apps/lyra/test.mjs
-    node apps/lyra/smoke.mjs
+Open http://localhost:5173/lyra/ in desktop Chrome or Edge. The first run downloads the collection's hash-checked model assets. Runtime requests stay on the local origin. For production run npm run verify and npm run preview, then open /Gesture-Lab/lyra/. The standalone LYRA.html and its generator remain the historical V1 prototype. Use the Vite route for V2.
 
-The build inlines the detector and application into template.html to produce LYRA.html. For a local camera test, run the command below and visit http://localhost:8080 in the same computer's browser. Stop with Ctrl+C.
+## Play
 
-    node -e "require('node:http').createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end(require('node:fs').readFileSync('apps/lyra/LYRA.html'))}).listen(8080,'127.0.0.1')"
+Start camera in even light. Hold both palms in frame. No strings should be present.
 
-For static deployment copy the generated LYRA.html to a clean publish folder as index.html and serve that folder over HTTPS under /lyra/. Keep the parent landing page intact. Confirm model loading, permission refusal, camera release and audio on the deployed origin before sharing.
+- Pinch your thumb and index together. Move the index and open to leave a string. Tiny pinches under 3.8% of the screen diagonal cancel.
+- Pinch with both hands to stretch one string between fingertips. Release either hand. Build independent banks one string at a time.
+- Brush across the strings. Lock disables drawing so all five tips can play without changing the layout. Choose Harp, Nylon or Glass and adjust volume.
+- Delete then click or pinch near a string. Undo also restores Clear. Move the pointer to wake controls.
+- In pointer mode drag to draw, hover across to play or tap a string. Keys 1–9 play in creation order.
+- D opens diagnostics, H toggles controls, Z undoes, M mutes, F toggles fullscreen and Space pauses. Exit releases the camera. After a disconnect reconnect and select Start camera again.
 
-## Design
-play.mjs handles MediaPipe, Web Audio and Canvas. The camera uses a mirrored cover crop. Wrist displacement estimates hand identity. The detector in packages/gestures uses fractions of the playing area. For each tip the filter moves a fraction 1 − exp(−dt/τ) toward the observation. τ decreases from 65 to 8 ms as motion accelerates. A segment crossing y = L occurs at fraction (L − y0)/(y1 − y0). The interpolated x must lie within the string. Confirmation requires leaving a ±1.2% margin on the opposite side. A 64 ms per-string cooldown suppresses duplicates. Missing observations discard that tip's history.
+## Engineering
 
-A single event sets note intensity, stereo position and the contact position of seven decaying sine modes. Each mode has fixed endpoints and responds most at its antinodes. Each note uses five slightly stretched partials with a 4 ms attack and faster decay for higher harmonics. A compressor controls peaks. New voices replace the oldest above 16. No samples or backing tracks.
+The previous integrated app assumed eight horizontal lines, advanced the camera independently of its results, ran inference on the drawing thread and reset all tips when hand count changed.
 
-## Evidence and limits
-test.mjs compares raw, fixed and adaptive smoothing with and without a margin. At 33 ms intervals, 100 alternating samples ±0.008 around one string produced 50 false triggers raw without a margin and zero with the adaptive filter plus margin. Both detected eight crossings in the three-point forward sweep. This is a constructed case. It cannot establish live accuracy or latency. smoke.mjs uses simulated DOM, canvas and audio nodes.
+A worker now runs the pinned MediaPipe hand model with one frame in flight. The camera and overlay share a mirrored cover transform. Only the completed frame is displayed alongside its landmarks. This trades camera smoothness for spatial alignment on slow hardware. GPU initialization and inference can fall back to CPU. A shadow lift affects only the inference copy. Prediction and handedness associate hands, adaptive One Euro filtering smooths all 21 points, and two thresholds on index-to-thumb distance relative to palm size stabilize pinch. Brief loss retains drafts for up to 300 ms. Missing observations and long gaps break sweep history.
 
-D shows approximate render FPS, inference and gesture times, voices and raw tip positions. Real hardware, model downloads, audible output and browser rendering remain unverified. Inference runs synchronously and can stall animation. Abrupt jumps above 52% of the playing area, changes in hand count and ambiguous hand swaps reset history and can miss notes. Overlapping hands and occlusion can still trigger errors. Test 20 slow plucks, 20 rapid sweeps, 30 seconds at rest, hand withdrawal and re-entry, resize and fullscreen with a real camera. Record misses, extras, FPS and inference time separately. No end-to-end latency measurement yet.
+Swept segment intersections retain the exact contact through a dead band. Each string has a 72 ms cooldown. Shorter strings get higher C major pentatonic notes. Ten damped visual modes and traveling highlights respond at the contact. Eight synthesized partials per voice support explicit contact-dependent timbre and frequency-dependent decay. Modal synthesis gives precise tuning without feedback-loop tuning errors. The audio path includes stereo pan, convolution, compression, soft limiting and a 20-voice budget.
 
-Next steps after validation include tuning the sound and tracking, then a separate pinch-and-stretch mode. Recording, MIDI and extra sounds are deferred.
+## Verification
 
-## Dependencies
-Camera mode fetches Google MediaPipe Tasks Vision 0.10.14 from jsDelivr and the Google Hand Landmarker float16 v1 model from Google storage. These requests require network access. The app processes camera frames locally. See https://github.com/google-ai-edge/mediapipe and https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js . No video, recordings or third-party branding from the reference are bundled.
+    node apps/lyra/smoke-integrated.mjs
+    npm run verify
 
-## Integrated collection route
-The /lyra/ route reuses the original prototype logic in main.mjs with the shared camera lifecycle and same-origin MediaPipe SDK/model assets. The standalone LYRA.html and its original source/test commands remain available. The integrated route is separate from the standalone demo and must pass a real-browser camera/audio test before release.
+The first command tests V2 geometry, tracking and interactions. Legacy test.mjs and smoke.mjs exercise the retained V1 files. For live verification press D. Orange markers show raw landmarks. Confidence refers to handedness. Sample-to-result time excludes camera buffering, display scanout and audio device latency.
+
+Create four strings on each side, including a diagonal. Test 20 slow and 20 rapid strokes with each hand, then both. Count missed and extra notes, hold still for 30 seconds, cross hands, briefly leave frame, resize, enter fullscreen, delete, undo, clear and recreate. Unplug and reconnect. Check GPU selection and actual tracking rate. Hardware performance, exact reference reproduction, occlusions and perceived sound latency still require live testing. No camera footage is included.
