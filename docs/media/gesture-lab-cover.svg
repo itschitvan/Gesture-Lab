@@ -19,7 +19,7 @@
 </g>
 <g stroke="#303744" fill="#111722"><rect x="42" y="195" width="378" height="196" rx="9"/><rect x="441" y="195" width="378" height="196" rx="9"/><rect x="840" y="195" width="378" height="196" rx="9"/></g>
 <g font-family="Arial,Helvetica,sans-serif" font-size="13" letter-spacing="2">
-<text x="62" y="220" fill="#f2bb97">01 / SOUND</text><text x="461" y="220" fill="#c1afee">02 / OPTICS</text><text x="860" y="220" fill="#a2ded9">03 / VISION</text>
+<text x="62" y="220" fill="#f2bb97">SOUND</text><text x="461" y="220" fill="#c1afee">OPTICS</text><text x="860" y="220" fill="#a2ded9">VISION</text>
 </g>
 <g fill="none" stroke-linecap="round">
 <path d="M82 352 342 247M94 365 372 274M122 368 386 307M160 366 368 348" stroke="#d79c7e" stroke-opacity=".55" stroke-width="1.7"/>
