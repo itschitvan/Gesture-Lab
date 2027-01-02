@@ -6,6 +6,14 @@ const pt = (x, y) => ({ x, y });
 const hand = (id, x, y, closed) => ({
   id,
   points: Array(21).fill(pt(x, y)),
+  p: Array(21).fill(pt(x, y)),
+  center: pt(x, y),
+  side: id === 1 ? "Left" : "Right",
+  score: 0.96,
+  size: 80,
+  rawRatio: closed ? 0.08 : 0.7,
+  ratio: closed ? 0.08 : 0.7,
+  depthGap: 0,
   closed,
 });
 const setup = () => {
@@ -17,10 +25,12 @@ test("empty, independent angled drafts, release, delete, undo and recreate", () 
   const { h, events } = setup();
   assert.deepEqual(h.strings, []);
   for (const x of [50, 650]) {
+    h.update([hand(1, x, 20, false)], -40);
     h.update([hand(1, x, 20, true)], 0);
     h.update([hand(1, x + 200, 220, true)], 40);
     assert.equal(h.previews().length, 1);
     h.update([hand(1, x + 230, 245, false)], 80);
+    h.update([hand(1, x + 230, 245, false)], 120);
   }
   assert.equal(h.strings.length, 2);
   assert.ok(distance(h.screen(h.strings[1].b), pt(850, 220)) < 1e-6);
@@ -36,24 +46,21 @@ test("empty, independent angled drafts, release, delete, undo and recreate", () 
   assert.deepEqual(h.screen(h.strings[0].a), pt(20, 100));
   assert.ok(pitch(0.1).f > pitch(0.5).f);
 });
-test("paired stretch releases one string and short dropout does not commit", () => {
+test("loss cancels a paired stretch and reopening cannot commit it", () => {
   const { h } = setup();
   const both = (x, closed = true) => [
     hand(1, x, 200, closed),
-    hand(2, 900, 200, true),
+    hand(2, 900, 200, closed),
   ];
-  h.update(both(550), 0);
-  h.update(both(130), 40);
+  h.update(both(550, false), 0);
+  h.update(both(550), 40);
+  h.update(both(130), 80);
   assert.equal(h.previews().length, 1);
-  h.update([], 80);
-  assert.equal(h.strings.length, 0);
-  h.update(both(160, false), 125);
-  h.update([hand(2, 700, 120, false)], 165);
-  assert.equal(h.strings.length, 1);
-  assert.equal(h.strings[0].a.x, 0.13);
-  h.update([hand(1, 100, 50, true)], 220);
-  h.update([], 650);
+  h.update([], 120);
+  h.update(both(160, false), 160);
+  h.update(both(160, false), 200);
   assert.equal(h.previews().length, 0);
+  assert.equal(h.strings.length, 0);
 });
 test("sweeps locate oblique contact and reject extensions, rest, loss and cooldown", () => {
   const state = {},
@@ -137,20 +144,20 @@ test("IDs survive reordered crossing, pinch thresholds and a brief loss", () => 
   assert.equal(update(200, [[500, "L", 0.65]])[0].closed, false);
   assert.ok(distance(recovered.points[8], pt(500, 0)) < 7);
 });
-test("paired release freezes both anchors and a held hand can stretch again", () => {
+test("release freezes endpoints and holding cannot start a second span", () => {
   const { h } = setup();
   const left = hand(1, 150, 100, true),
     right = hand(2, 720, 100, true);
-  h.update([left, right], 0);
-  h.update([hand(1, 200, 150, false), hand(2, 760, 115, true)], 40);
+  h.update([hand(1, 200, 100, false), hand(2, 650, 100, false)], 0);
+  h.update([hand(1, 200, 100, true), hand(2, 650, 100, true)], 40);
+  h.update([left, right], 80);
+  for (const t of [120, 160]) h.update([hand(1, 200, 150, false), right], t);
   assert.equal(h.strings.length, 1);
   assert.equal(h.strings[0].b.x, 0.72);
-  h.update([left, right], 90);
-  assert.equal(h.previews().length, 1);
-  h.update([hand(1, 160, 100, false)], 130);
-  assert.equal(h.strings.length, 2);
-  h.update([left, right], 180, true);
-  assert.equal(h.strings.length, 1);
+  h.update([left, right], 200);
+  assert.equal(h.previews().length, 0);
+  h.update([left, right], 240, true);
+  assert.equal(h.strings.length, 0);
 });
 test("play lock prevents drawing and still detects pinched sweeps", () => {
   const { h, events } = setup();

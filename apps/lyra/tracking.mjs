@@ -34,7 +34,12 @@ export class Tracker {
   serial = 0;
   update(result, t, crop) {
     const live = this.tracks.filter((a) => t - a.t < 300);
-    const obs = result.landmarks.map((l, i) => {
+    const obs = result.landmarks.flatMap((l, i) => {
+      if (
+        l.length !== 21 ||
+        !l.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))
+      )
+        return [];
       const p = l.map(crop.point),
         cat = result.handedness?.[i]?.[0];
       const size = Math.max(12, distance(p[0], p[9]), distance(p[5], p[17]));
@@ -44,6 +49,10 @@ export class Tracker {
         center: mix(p[0], p[9], 0.65),
         side: cat?.categoryName,
         score: cat?.score,
+        // Check raw separation as well as filtered tips for gesture intent.
+        rawRatio: distance(p[4], p[8]) / size,
+        depthGap:
+          (Math.abs((l[4].z ?? 0) - (l[8].z ?? 0)) * (crop.width ?? 1)) / size,
       };
     });
     // Exhaustive one-to-one assignment for at most two observations.
@@ -105,7 +114,16 @@ export class Tracker {
           a.count = 0;
         }
       } else a.count = 0;
-      return Object.assign(a, o, { points, t, v, gap, ratio, seen: true });
+      const switched = a.seen && a.side !== o.side;
+      return Object.assign(a, o, {
+        points,
+        t,
+        v,
+        gap,
+        switched,
+        ratio,
+        seen: true,
+      });
     });
     const missing = live.filter((a) => !hands.includes(a));
     for (const a of missing) {

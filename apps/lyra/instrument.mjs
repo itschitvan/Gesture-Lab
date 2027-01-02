@@ -55,6 +55,7 @@ export function sweep(state, p, t, a, b, margin) {
 export class Instrument {
   strings = [];
   drafts = new Map();
+  intent = new Map();
   cursors = new Map();
   history = [];
   blocked = new Set();
@@ -71,6 +72,7 @@ export class Instrument {
   }
   resetMotion() {
     this.drafts.clear();
+    this.intent.clear();
     this.cursors.clear();
     this.blocked.clear();
     this.pair = null;
@@ -150,62 +152,139 @@ export class Instrument {
       );
     }
   }
-  releasePair(hands, t) {
-    for (const id of this.pair) {
-      this.drafts.delete(id);
-      const h = hands.find((h) => h.id === id);
-      if (h?.closed) this.blocked.add(id);
-      if (h) h.rest = t + 110;
-    }
-    this.pair = null;
-  }
+  // Only a continuous open -> pinch -> travel -> release can create.
+  // The playing and deletion paths do not arm a draft.
   draw(hands, t) {
-    for (const [id, d] of this.drafts)
-      if (t - d.t >= 300) this.drafts.delete(id);
-    // A fresh pinch can re-engage a hand that stayed closed after a stretch.
-    if (
-      !this.pair &&
-      hands.length === 2 &&
-      hands.every((h) => h.closed) &&
-      hands.some((h) => !this.blocked.has(h.id) && !this.drafts.has(h.id))
-    ) {
-      for (const h of hands)
-        if (this.blocked.delete(h.id)) h.origin = h.points[8];
-    }
+    const [one, two] = hands;
+    const overlap =
+      two &&
+      (distance(one.center, two.center) < 0.72 * Math.max(one.size, two.size) ||
+        distance(one.p[8], two.p[8]) < 0.22 * Math.min(one.size, two.size));
+    const valid = new Map();
     for (const h of hands) {
-      if (!h.closed || this.blocked.has(h.id)) continue;
-      const p = h.points[8];
-      if (!this.drafts.has(h.id))
-        this.drafts.set(h.id, { a: h.origin ?? p, b: p, t });
-      const d = this.drafts.get(h.id);
-      d.t = t;
-      // Freeze both endpoints during release confirmation.
+      const inView = [4, 8].every((k) => {
+        const { x, y } = h.p[k];
+        return x >= 0 && y >= 0 && x <= this.w && y <= this.h;
+      });
+      // Handedness confidence is only an ownership check.
       if (
-        !h.count &&
-        (!this.pair || hands.every((other) => other.closed && !other.count))
+        !overlap &&
+        inView &&
+        Number.isFinite(h.depthGap) &&
+        !h.switched &&
+        h.side &&
+        h.score >= 0.7 &&
+        h.size > 16 &&
+        Number.isFinite(h.rawRatio)
       )
-        d.b = p;
+        valid.set(h.id, h);
     }
-    if (this.pair && !this.pair.every((id) => this.drafts.has(id)))
-      this.releasePair(hands, t);
-    if (
-      !this.pair &&
-      hands.length === 2 &&
-      hands.every((h) => h.closed && this.drafts.has(h.id))
-    )
-      this.pair = hands.map((h) => h.id);
-    if (this.pair && hands.some((h) => this.pair.includes(h.id) && !h.closed)) {
-      this.finish(this.previews()[0]);
-      this.releasePair(hands, t);
-    }
-    for (const h of hands) {
-      const d = this.drafts.get(h.id);
-      if (!this.pair && d && !h.closed) {
-        this.finish(d);
-        this.drafts.delete(h.id);
-        h.rest = t + 110;
+    for (const [id, state] of this.intent) {
+      const h = valid.get(id);
+      if (
+        !h ||
+        h.gap ||
+        h.side !== state.side ||
+        t <= state.time ||
+        t - state.time > 190
+      ) {
+        this.intent.delete(id);
+        this.drafts.delete(id);
       }
     }
+    if (this.pair && this.pair.some((id) => !this.drafts.has(id)))
+      this.endPair();
+    const releases = new Set();
+    for (const h of valid.values()) {
+      const { id, rawRatio: r, ratio, side } = h;
+      const p = h.points[8];
+      const state = this.intent.get(id);
+      const open = r >= 0.4 && ratio >= 0.37;
+      if (!state) {
+        if (open) this.intent.set(id, { side, time: t, open: t });
+        continue;
+      }
+      state.time = t;
+      const d = this.drafts.get(id);
+      if (!d) {
+        if (open) {
+          state.open = t;
+          state.start = null;
+          continue;
+        }
+        if (r > 0.22 || ratio > 0.25 || h.depthGap > 0.45) {
+          state.start = null;
+          continue;
+        }
+        if (!state.start) {
+          if (t - state.open <= 400) state.start = { p, t, thumb: h.points[4] };
+          continue;
+        }
+        // Permit a tight pinch on consecutive 60 Hz observations.
+        if (t - state.start.t < (r < 0.15 ? 14 : 22)) continue;
+        this.drafts.set(id, { a: state.start.p, b: p, t, thumb: h.points[4] });
+        continue;
+      }
+      if (open) {
+        state.release ??= t;
+        if (t - state.release >= 14) releases.add(id);
+      } else {
+        state.release = null;
+        if (r <= 0.31 && ratio <= 0.32 && h.depthGap <= 0.5) {
+          d.b = p;
+          d.t = t;
+          d.thumb = h.points[4];
+        }
+      }
+      if (t - d.t > 380) {
+        this.drafts.delete(id);
+        this.intent.delete(id);
+      }
+    }
+    if (this.pair && this.pair.some((id) => !this.drafts.has(id)))
+      this.endPair();
+    if (!this.pair && this.drafts.size === 2 && !releases.size) {
+      this.pair = [...this.drafts.keys()];
+      const [a, b] = this.pair.map((id) => this.drafts.get(id));
+      this.startSpan = distance(a.a, b.a);
+    }
+    if (this.pair) {
+      if (this.pair.some((id) => releases.has(id))) {
+        const line = this.previews()[0];
+        // Initial separation alone is not evidence of stretching.
+        if (
+          distance(line.a, line.b) - this.startSpan >=
+          Math.max(10, 0.18 * Math.min(one.size, two.size))
+        )
+          this.finish(line);
+        this.endPair();
+        for (const h of hands) h.rest = t + 110;
+      }
+      return;
+    }
+    for (const id of releases) {
+      const d = this.drafts.get(id);
+      if (!d) continue;
+      const h = valid.get(id);
+      // Require thumb travel in the same direction as the index.
+      const thumb = this.intent.get(id).start.thumb;
+      const travel = sub(d.b, d.a);
+      if (
+        distance(d.a, d.b) >= 0.32 * h.size &&
+        dot(travel, sub(d.thumb, thumb)) >= 0.35 * dot(travel, travel)
+      )
+        this.finish(d);
+      this.drafts.delete(id);
+      this.intent.set(id, { side: h.side, time: t, open: t });
+      h.rest = t + 110;
+    }
+  }
+  endPair() {
+    for (const id of this.pair) {
+      this.drafts.delete(id);
+      this.intent.delete(id);
+    }
+    this.pair = null;
   }
   update(hands, t, erase = false, locked = false) {
     const active = new Set();
@@ -222,8 +301,8 @@ export class Instrument {
       if (
         !locked &&
         (this.pair ||
-          h.closed ||
-          h.count ||
+          this.drafts.has(h.id) ||
+          this.intent.get(h.id)?.start ||
           this.blocked.has(h.id) ||
           t < h.rest)
       )
