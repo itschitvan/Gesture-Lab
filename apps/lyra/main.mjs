@@ -377,15 +377,24 @@ function string(s, t, preview = false) {
       c.lineTo((len * j) / 100, y);
     }
   c.lineTo(len, 0);
-  c.lineWidth = preview ? 2 : 1.5;
+  // Local translucent strokes avoid a full blur pass per string and endpoint.
   c.strokeStyle = color;
-  c.shadowColor = color;
-  c.shadowBlur = 8;
+  c.globalAlpha = 0.10;
+  c.lineWidth = 9;
+  c.stroke();
+  c.globalAlpha = 0.20;
+  c.lineWidth = 4;
+  c.stroke();
+  c.globalAlpha = 1;
+  c.lineWidth = preview ? 2 : 1.5;
   c.stroke();
   c.lineWidth = 0.65;
   c.strokeStyle = "white";
   c.stroke();
   for (const x of [0, len]) {
+    c.globalAlpha = 0.25;
+    dot(x, 0, preview ? 10 : 7, color);
+    c.globalAlpha = 1;
     dot(x, 0, preview ? 6 : 4, color);
     dot(x, 0, 2, "white");
   }
@@ -403,8 +412,9 @@ function string(s, t, preview = false) {
   c.save();
   c.textAlign = "center";
   c.font = "italic 14px Georgia";
-  c.shadowColor = "black";
-  c.shadowBlur = 4;
+  c.strokeStyle = "rgba(0,0,0,.48)";
+  c.lineWidth = 2;
+  c.strokeText(s.name, (a.x + b.x) / 2, (a.y + b.y) / 2 - 10);
   c.fillStyle = "white";
   c.fillText(s.name, (a.x + b.x) / 2, (a.y + b.y) / 2 - 10);
   c.restore();
