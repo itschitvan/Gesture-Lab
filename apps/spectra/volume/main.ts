@@ -174,7 +174,6 @@ function resize() {
     committed = saved;
     tracking.update(saved, feed, { width: w, height: h });
     feed.hidden = false;
-    video.hidden = true;
     renderLive(true);
   }
 }
@@ -300,7 +299,9 @@ function result(data: Result) {
   }
   present.drawImage(sample, 0, 0);
   feed.hidden = false;
-  video.hidden = true;
+  // Keep the video decoding behind the opaque, frame-matched feed.
+  // Some browsers throttle callbacks for display:none video elements.
+  video.hidden = false;
   const region = (id: string) => {
     const box = el(id).getBoundingClientRect();
     return box.width
@@ -442,6 +443,7 @@ function draw(t: number) {
   if (!paused) clock += Math.min(0.1, (t - prev) / 1000);
   prev = t;
   if (mode === "home") {
+    if (controller) return;
     const a = reduced ? 0 : clock;
     const { head } = demo(w, h, a, true);
     el("plate").style.setProperty("--line", 50 + 45 * Math.sin(a * 0.82) + "%");
@@ -453,7 +455,11 @@ function draw(t: number) {
     const { head, p } = demo(w, h, clock, false);
     scene.render(head, bones ? 1.22 : 0, bones ? [{ p, alpha: 1 }] : []);
   } else {
-    if (!ready) tip = "Loading local tracking models…";
+    if (!ready)
+      tip =
+        t - started > 10000
+          ? "Still loading hand and face tracking · Check the connection or select Stop"
+          : "Loading local tracking models…";
     else if (!paused && t - (lastResult || started) > 2500)
       tip =
         "Waiting for camera or tracking · If this persists, stop and restart";

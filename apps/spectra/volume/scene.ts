@@ -231,14 +231,19 @@ export async function createScene(canvas: HTMLCanvasElement) {
     rects?: Rect[],
   ) {
     mask.regionCount.value = rects?.length ?? -1;
+    // At fractional scale a boundary can bisect a physical pixel. Keep
+    // one filter footprint inside the bracket when Chromium resamples the
+    // framebuffer, otherwise highlights can bleed into the preceding row.
+    const inset =
+      devicePixelRatio === 1 ? 0 : Math.max(1, 1 / devicePixelRatio);
     rects?.forEach((r, i) => {
       const x = Math.round(r.x),
         y = Math.round(r.y);
       mask.regions.value[i]!.set(
-        x,
-        y,
-        x + Math.round(r.w),
-        y + Math.round(r.h),
+        x + inset,
+        y + inset,
+        x + Math.round(r.w) - inset,
+        y + Math.round(r.h) - inset,
       );
     });
     skull.visible = !!head && alpha > 0;

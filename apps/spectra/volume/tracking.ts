@@ -50,9 +50,10 @@ export class HandTracks {
   private cadence = 33;
   tracks: Palm[] = [];
   update(raw: Detection[], t: number) {
-    // Accommodate sustained low frame rates without retaining an absent
-    // hand indefinitely or reusing an identity after a single long stall.
-    const retained = Math.min(850, Math.max(260, this.cadence * 2.15));
+    // An uneven detector cadence used to expire even consecutive detections
+    // mid-drag. Widen the gate only on sustained slow input. A real miss
+    // still uses the short limit and no prior pose is drawn during a miss.
+    const retained = Math.min(850, Math.max(260, this.cadence * 3.4 + 70));
     const old = this.tracks.filter(
       (a) =>
         t - a.seen <= 260 ||
@@ -60,7 +61,7 @@ export class HandTracks {
     );
     if (Number.isFinite(this.previous))
       this.cadence =
-        0.4 * this.cadence + 0.6 * Math.min(600, t - this.previous);
+        0.65 * this.cadence + 0.35 * Math.min(600, t - this.previous);
     this.previous = t;
     let best: number[] = [],
       score = Infinity;

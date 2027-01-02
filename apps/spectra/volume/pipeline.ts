@@ -76,8 +76,8 @@ class TaskWorker {
             this.kind +
               " tracker failed. Check worker, WASM and " +
               this.kind +
-              ".task downloads and reload. " +
-              e.message.slice(0, 100),
+              ".task downloads and reload.",
+            { cause: e },
           ),
         );
       };
@@ -97,6 +97,7 @@ export class Pipeline {
   private stopped = false;
   private faceSearch = new Search();
   private handSearch = new Search();
+  private croppedHands = 0;
   recovered = false;
   delegate: Delegate = "CPU";
   private inFlight = false;
@@ -133,7 +134,12 @@ export class Pipeline {
         frame,
         focus ?? { x: frame.width / 2, y: frame.height / 2 },
       );
-      const palm = this.handSearch.next(frame, focus);
+      // Recheck the full field for a second hand after a crop hit.
+      // The face tracker can keep its single successful region.
+      const palm = this.handSearch.next(
+        frame,
+        this.croppedHands >= 12 ? undefined : focus,
+      );
       const task = async (worker: TaskWorker, crop: typeof head) => {
         const { x, y, w, h } = crop;
         const k = Math.min(1, quality / Math.max(w, h));
@@ -161,13 +167,16 @@ export class Pipeline {
         );
       this.faceSearch.observe(head, !!f.face);
       this.handSearch.observe(palm, h.hands.length > 0);
+      const handCrop = palm.w !== frame.width || palm.h !== frame.height;
+      this.croppedHands =
+        handCrop && h.hands.length ? this.croppedHands + 1 : 0;
       if (f.face) f.face = restore(f.face, head, frame);
       h.hands = h.hands.map((points) => restore(points, palm, frame));
       return {
         ...h,
         ...f,
         faceCrop: head.w !== frame.width || head.h !== frame.height,
-        handCrop: palm.w !== frame.width || palm.h !== frame.height,
+        handCrop,
       } as Result;
     } catch (e) {
       if (this.stopped || this.delegate === "CPU") throw e;

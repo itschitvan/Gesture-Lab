@@ -1,4 +1,4 @@
-# SPECTRA V2
+# SPECTRA V3
 
 Gesture Lab experiment 02 by Chitvan Sharma. Draw a persistent window over a live reflection. Face and hand landmarks drive an articulated skull and two procedural hands. This is an artistic simulation. A webcam cannot see inside a person or diagnose a condition.
 
@@ -12,11 +12,11 @@ npm run verify
 npm run dev:spectra
 ```
 
-Open [SPECTRA](http://localhost:5173/spectra/) in desktop Chrome or Edge and select **Start camera**. V2 also works at [/spectra/volume/](http://localhost:5173/spectra/volume/). The [original 2D study](http://localhost:5173/spectra/?classic=1) is preserved. The earlier 3D release remains at commit `c2f617c`.
+Open [SPECTRA](http://localhost:5173/spectra/) in desktop Chrome or Edge and select **Start camera**. V3 also works at [/spectra/volume/](http://localhost:5173/spectra/volume/). The [original 2D study](http://localhost:5173/spectra/?classic=1) is preserved. The earlier 3D release remains at commit `c2f617c`.
 
 The asset script verifies both model checksums and stages the local WASM runtime. Serve the complete build from HTTPS or localhost. The default preview after `npm run build` and `npm run preview` is [the repository subpath](http://localhost:4173/Gesture-Lab/spectra/). Set `LAB_BASE=/` for a domain root during both build and preview. The separate LYRA and PRISM routes have no dependency on this scanner.
 
-V2 requests video only after permission. The app processes frames locally and releases the stream on Stop, navigation or tab hiding. Model workers restrict fetches to the serving origin. The initial install needs network access for dependencies and model assets. No paid service or key is needed.
+V3 requests video only after permission. The app processes frames locally and releases the stream on Stop, navigation or tab hiding. Model workers restrict fetches to the serving origin. The initial install needs network access for dependencies and model assets. No paid service or key is needed.
 
 ## Use the scanner
 
@@ -33,7 +33,7 @@ Pointer and touch can draw in empty space, drag a window from inside, or resize 
 | N / X / V | Add a box / horizontal strip / vertical strip |
 | ] / Delete / C | Select next / delete selected / clear all |
 | Arrows / Shift + arrows | Move / resize selected |
-| R / Space | Restore the centered window / pause or resume |
+| R / Space | Clear live windows or restore demo / pause or resume |
 | D / H / F | Diagnostics / hide interface / fullscreen |
 | Escape | Cancel current manipulation or stop |
 
@@ -42,13 +42,47 @@ Pointer and touch can draw in empty space, drag a window from inside, or resize 
 The previous scanner composited older detections over a continuously advancing video, smoothed using response times, and associated hands by nearest wrist. It inferred skull scale from the distance between the eyes alone. Its existing-window gesture could lose control on a single miss. The reference instead shows a diagonal draw, persistent regions and several narrow strips. It does not reveal its actual recognition algorithm.
 
 - **Timing and coordinates** — The main thread saves one full-resolution camera image and sends reduced copies to separate face and hand workers. Only matching timestamps can publish. The camera image and anatomy change together. A shared center-cover transform mirrors exactly once and maps to CSS pixels. A slow device will display fewer paired frames. During a miss the corresponding bones disappear instead of staying over newer pixels.
+- **Recovery** — If full-frame detection misses a face, subsequent frames try progressively smaller squares around the selected region or the camera center. A hand miss can use the same search when a scan exists. The tracker converts normalized crop coordinates and depth back to the original frame before registration. After a hand crop succeeds the pipeline periodically rechecks the whole frame for a second hand.
 - **Identity** — Each assignment considers palm motion, handedness, scale and missing observations for both hands together. Hidden identities survive brief dropouts. Filtering follows elapsed capture time and relative displacement. Large movements bypass most filtering. Every digit uses its own proportions, articulated shafts, wider ends and shaped tips. Palm orientation controls the carpal cluster.
 - **Skull** — The mirrored facial rotation and jaw score drive the licensed mesh. A robust fit estimates translation, scale and vertical proportion using sockets, nose, cheeks and moving chin. The shader projects the rotated skull using a pinhole model. The focal length estimate uses the displayed camera width. This is an approximation without device intrinsics. Hand coordinates have already undergone camera projection.
-- **Occlusion** — A palm fan and tapered finger ribbons write depth before the cranium. Detected hands are assumed in front of a face where they overlap. A single SVG clip path takes the union of the windows, so overlaps do not brighten twice. Both the subtle tint and the luminous pass are clipped. Diagnostic markers deliberately extend outside the windows.
-- **Input** — An open observation arms a hand. The close and release thresholds are 0.26 and 0.45 palm spans. A reaching index, confirmation time, movement threshold and grip ownership separate deliberate drawing from hand scanning. Tracking loss suspends a grip for up to 180 ms. A nearby returning owner can continue. Longer losses release the grip.
+- **Occlusion** — A palm fan and tapered finger ribbons write depth before the cranium. Detected hands are assumed in front of a face where they overlap. The live fragment shader clips the union of the windows once. Normal alpha compositing preserves the dark detail even over light skin and clothing. Only the demo uses an SVG mask. Diagnostic markers deliberately extend outside the windows.
+- **Input** — A fully open observation arms a hand. A first observation between the two thresholds remains unarmed. The close and release thresholds are 0.26 and 0.45 palm spans. A reaching index, confirmation time, movement threshold and grip ownership separate deliberate drawing from hand scanning. Tracking loss suspends a grip for up to 180 ms. A nearby returning owner can continue. Longer losses release the grip.
 - **Performance** — Only one capture is in flight. A busy worker pair skips intermediate video frames. The rolling delay adjusts sampling, input resolution from 512 to 896 pixels on the long edge, and the renderer pixel ratio. Both tasks share a cadence to preserve alignment. Hardware WebGL is preferred with a CPU inference fallback. Append `?delegate=cpu` or `?delegate=gpu` to compare. Live tracking still needs WebGL 2 for rendering and MediaPipe image handling, module workers, OffscreenCanvas and createImageBitmap. The demo has a software renderer.
 
-## Verification
+## V3 regression checks
+
+The private V2 static bundle identified SPECTRA commit `165583388f8eab0d1a75cbb7d6ad5ef85e421989`. Its scanner pages, model files, GLB, WASM and hashed assets matched a fresh nested build. Only the parent landing page differed. The V2 site requires sign-in. The camera runs below used local HTTP at the production subpath. They do not establish what a given laptop cached.
+
+The normal entry dynamically imports the volume scanner without changing the address. Both camera paths use the same renderer. Only the explicit `?classic=1` route loads the old study. The live header identifies detected parts and samples the transparent WebGL layer for the **BONES** indicator. This coarse sample runs at roughly 300 ms intervals and on placement or pause. A tiny fragment may be missed. Diagnostics are separate from the rendered-pixel assertions below.
+
+### Reproduce
+
+Use Node 24, Python 3, FFmpeg and Chromium. Run from the repository root. The optional browser test uses the public MediaPipe [woman_hands.jpg](https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg) fixture. Its original SHA-256 is `70cbeb38e198c9862202e0979c21a99b40ca980d3e7b250176c85b1636a40f12`. Keep inputs and screenshots outside the checkout.
+
+```sh
+LAB_BASE=/v2/spectra/ npm run verify
+python -m pip install playwright numpy pillow
+python -m playwright install chromium
+curl -fsSL https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg -o /tmp/woman_hands.jpg
+ffmpeg -v error -y -loop 1 -i /tmp/woman_hands.jpg -vf "scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2,format=yuv420p" -t 1 -r 30 /tmp/spectra.y4m
+CAMERA=/tmp/spectra.y4m FAULTS=1 python tests/spectra-browser.py
+CAMERA=/tmp/spectra.y4m ENTRY=volume/ DPR=1.5 OUT=/tmp/spectra-scaled python tests/spectra-browser.py
+```
+
+Set `CHROMIUM` to use an installed browser binary. The test serves `dist` at `/v2/spectra/`, clicks Start camera and observes the real workers. It verifies response bytes against the build, then pauses and draws regions with pointer events. Comparing the same frame with Bones on and off excludes baked-in graphics. A changed interior pixel has a maximum absolute RGB channel difference above 15, with four pixels excluded at each edge. The outside tolerance is four levels.
+
+### Results and limits
+
+- **Window intent**. V2 started empty in this run but Reset inserted a default window. V3 starts and resets empty. The older user screen recording yielded zero new windows in 29 sampled inputs at two samples per second. It contains old controls and artwork. This check cannot estimate the false activation rate on a clean webcam.
+- **Detection**. On the clean fixture V2 found both hands and missed the face. V3 found the face on the second sample using the square search. The face and hand tasks still receive the same snapshot timestamp. Failed searches never supply a pose.
+- **Visibility**. In a representative Chromium 143 run at 960 × 540 the isolated face changed from zero pixels in V2 to 5,486 in V3. Separate hand windows changed 3,682 and 4,414 pixels. All three 29 px strips contained bones, including after resizing the paused viewport to 880 × 670. V2 lost all three on resize. Blank input removed all anatomy and it returned with fresh observations. The background control remained empty. Tests at 1×, 1.5× and 2× found zero changed pixels outside. Fractional scaling previously bled into one neighboring row. The shader now leaves room for the display filter inside the bracket.
+- **Registration**. On this single fixture the mean eye and chin reprojection residuals were about 0.4 and 2.1 CSS px respectively. Nine visible fingertip observations were about 1 px from manually marked centers at the median. Those marks are approximate. Neither the model residual nor this spot check measures anatomical accuracy.
+- **Motion**. Stepped camera replays used the original recording with existing artwork. At three sampled poses both the face and hand windows had additional V3 pixels. Six more face-region comparisons showed jaw and head motion, including jaw scores near 0 and 0.45. All nine comparisons had zero changes outside. A diagonal pinch produced a persistent window. A separate segment started mid-pinch and did not arm. Some placements end short of the reference. A hand moving out of the region can legitimately leave it empty. The reference is edited and its overlays interfere with detection.
+- **Crossing**. The real hand model detected two hands during a controlled 26-step crossing made from a hand photograph. Identities stayed distinct through the crossing, then renewed after a long stall. Full overlap, low light and fast physical motion still need a laptop test.
+- **Failure handling**. The fault suite blocks each task, worker, WASM and GLB, denies WebGL, breaks shader compilation and loses the live WebGL context. Each case requires a visible error and released stream.
+- **Throughput**. A 30-second continuous virtual-camera replay of the edited reference returned 126 paired results, 64 with a face and 69 with hands. After the first three seconds the software-rendered run measured about 4.0 paired updates/s, median 217 ms and p95 327 ms to both worker replies. This is below target. CPU and the forced GPU delegate on SwiftShader both rendered anatomy. Neither establishes physical GPU speed.
+
+## Previous V2 verification
 
 The automated suite includes hand crossing, fist rejection, short and long losses, asymmetric crop and mirroring, gesture ownership and confirmation, overlapping windows, strips, compound head rotations, jaw articulation, occlusion geometry and scheduling. Run focused tests with `node --test tests/spectra-volume.test.mjs tests/spectra-v2.test.mjs`.
 
