@@ -1,61 +1,33 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { softwareRenderer } from "./software.ts";
-import { dist, type XYZ } from "./scanner.ts";
-
-export type Head = {
-  x: number;
-  y: number;
-  scale: number;
-  q: T.Quaternion;
-  jaw: number;
-};
-export function headPose(face: XYZ[], matrix: number[], jaw: number) {
-  const mid = (a: number, b: number) => ({
-    x: (face[a]!.x + face[b]!.x) / 2,
-    y: (face[a]!.y + face[b]!.y) / 2,
-  });
-  const l = mid(33, 133),
-    r = mid(362, 263);
-  const q = new T.Quaternion()
-    .setFromRotationMatrix(
-      new T.Matrix4().extractRotation(new T.Matrix4().fromArray(matrix)),
-    )
-    .normalize();
-  q.y *= -1;
-  q.z *= -1;
-  const axis = new T.Vector3(1, 0, 0).applyQuaternion(q);
-  const scale =
-    dist(l, r) / (0.157 * Math.max(0.6, Math.hypot(axis.x, axis.y)));
-  const x = (l.x + r.x) / 2,
-    y = (l.y + r.y) / 2;
-  const chin = new T.Vector3(0, -0.222, 0.014)
-    .applyQuaternion(q)
-    .multiplyScalar(scale);
-  return {
-    x,
-    y,
-    scale,
-    q,
-    jaw,
-    residual: dist({ x: x + chin.x, y: y - chin.y }, face[152]!),
-  };
-}
+import { type XYZ } from "./scanner.ts";
+import { silhouette } from "./occlusion.ts";
+import type { Head } from "./pose.ts";
+export { headPose, type Head } from "./pose.ts";
 function material() {
   return new T.ShaderMaterial({
-    uniforms: { power: { value: 1 } },
+    uniforms: { power: { value: 1 }, lens: { value: new T.Vector3() } },
     vertexShader: `varying vec3 n;
-  void main(){n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  uniform vec3 lens;
+  void main(){
+    n=normalMatrix*normal;
+    vec4 world=modelMatrix*vec4(position,1.);
+    // Apply pinhole projection only to the metric skull. Hand observations
+    // are already in image space and must never be projected twice.
+    if(lens.z>0.)world.xy=lens.xy+(world.xy-lens.xy)/max(.35,1.-world.z/lens.z);
+    gl_Position=projectionMatrix*viewMatrix*world;
+  }`,
     fragmentShader: `
   varying vec3 n;
   uniform float power;
   void main(){
     vec3 N=normalize(n);
-    float rim=pow(max(0.,1.-abs(N.z)),2.);
+    float rim=pow(max(0.,1.-abs(N.z)),1.65);
     float diffuse=max(dot(N,normalize(vec3(-.48,.83,.3))),0.);
     float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(17.13,35.08)))*12743.87);
-    float v=(.125+.37*diffuse+.93*rim+.043*grain)*power;
-    vec3 c=mix(vec3(.55,.49,.84),vec3(.92,.96,1.),smoothstep(.15,.83,v));
+    float v=(.113+.32*diffuse+1.15*rim+.035*grain+.06*pow(diffuse,5.))*power;
+    vec3 c=mix(vec3(.63,.56,.91),vec3(.99,.975,1.),smoothstep(.15,.83,v));
     gl_FragColor=vec4(c*v,1.);
   }`,
   });
@@ -80,39 +52,68 @@ const phalanx = new T.LatheGeometry(
   16,
 );
 const carpal = new T.IcosahedronGeometry(1, 2);
+const tipGeometry = new T.LatheGeometry(
+  [
+    [0.18, 0],
+    [0.81, 0.02],
+    [1, 0.1],
+    [0.72, 0.23],
+    [0.54, 0.48],
+    [0.7, 0.72],
+    [0.84, 0.85],
+    [0.67, 0.94],
+    [0.1, 1],
+  ].map(([x, y]) => new T.Vector2(x, y)),
+  16,
+);
 const wrist: [number, number][] = [
-  [-0.29, 0.18],
-  [-0.06, 0.17],
-  [0.19, 0.19],
-  [0.32, 0.27],
-  [-0.39, 0.3],
-  [-0.19, 0.34],
-  [0.03, 0.34],
-  [0.21, 0.36],
+  [-0.27, 0.09],
+  [-0.055, 0.08],
+  [0.162, 0.1],
+  [0.316, 0.19],
+  [-0.338, 0.274],
+  [-0.14, 0.292],
+  [0.064, 0.303],
+  [0.25, 0.343],
 ];
 function hand(scene: T.Scene) {
   const mat = material(),
     group = new T.Group();
   scene.add(group);
-  const bones = Array.from({ length: 20 }, () => new T.Mesh(phalanx, mat));
+  const mask = silhouette(scene);
+  const bones = Array.from(
+    { length: 20 },
+    (_, i) => new T.Mesh(i % 4 === 3 ? tipGeometry : phalanx, mat),
+  );
   const joints = wrist.map(() => new T.Mesh(carpal, mat));
   group.add(...bones, ...joints);
   function pose(points: XYZ[], alpha: number) {
     group.visible = alpha > 0 && points.length === 21;
+    mask.update(points, group.visible && alpha > 0.48);
     if (!group.visible) return;
     mat.uniforms.power!.value = alpha * 1.15;
-    const p = points.map((v) => new T.Vector3(v.x, -v.y, v.z + 550));
+    const p = points.map(
+      (v) =>
+        new T.Vector3(v.x, -v.y, 1300 + Math.max(-680, Math.min(680, v.z))),
+    );
     const across = p[17]!.clone().sub(p[5]!),
       along = p[9]!.clone().sub(p[0]!);
     const size = Math.max(across.length(), along.length() * 0.86);
+    const X = across.clone().normalize(),
+      Z = X.clone().cross(along).normalize();
+    const basis = new T.Matrix4().makeBasis(X, Z.clone().cross(X), Z);
     joints.forEach((o, i) => {
       const [x, y] = wrist[i]!;
       o.position
         .copy(p[0]!)
         .addScaledVector(along, y)
         .addScaledVector(across, x);
-      o.scale.set(size * 0.105, size * 0.092, size * 0.082);
-      o.quaternion.setFromUnitVectors(Y, along.clone().normalize());
+      o.scale.set(
+        size * (i === 3 ? 0.079 : 0.113),
+        size * (i === 6 ? 0.136 : 0.102),
+        size * 0.088,
+      );
+      o.quaternion.setFromRotationMatrix(basis);
     });
     bones.forEach((b, k) => {
       const i = k + 1,
@@ -120,18 +121,18 @@ function hand(scene: T.Scene) {
         finger = Math.floor(k / 4);
       const a = seg
         ? p[k]!.clone()
-        : p[0]!.clone().lerp(p[i]!, finger === 0 ? 0.41 : 0.34);
+        : p[0]!.clone().lerp(p[i]!, finger === 0 ? 0.24 : 0.305);
       const delta = p[i]!.clone().sub(a);
       const radius =
         size *
         [0.091, 0.08, 0.068, 0.055][seg]! *
-        (finger === 4 ? 0.8 : finger === 0 ? 1.13 : 1);
-      b.position.copy(a).addScaledVector(delta, 0.012);
-      b.scale.set(radius, delta.length() * 0.976, radius * 0.89);
+        [1.16, 1, 1.05, 0.95, 0.81][finger]!;
+      b.position.copy(a).addScaledVector(delta, -0.019);
+      b.scale.set(radius, delta.length() * 1.038, radius * 0.89);
       b.quaternion.setFromUnitVectors(Y, delta.normalize());
     });
   }
-  return { pose, mat };
+  return { pose, mat, mask };
 }
 export async function createScene(canvas: HTMLCanvasElement) {
   const source = await new GLTFLoader().loadAsync(
@@ -151,6 +152,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const cranium = source.scene.getObjectByName("Cranium") as T.Mesh,
     jaw = source.scene.getObjectByName("Mandible") as T.Mesh;
   cranium.material = jaw.material = mat;
+  cranium.frustumCulled = jaw.frustumCulled = false;
   hinge.position.set(0, -0.036, -0.165);
   jaw.position.copy(hinge.position).negate();
   hinge.add(jaw);
@@ -174,7 +176,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
     if (head) {
       skull.position.set(head.x, -head.y, 0);
       skull.quaternion.copy(head.q);
-      skull.scale.setScalar(head.scale);
+      skull.scale.set(head.scale, head.heightScale ?? head.scale, head.scale);
+      mat.uniforms.lens!.value.set(
+        head.cx ?? 0,
+        -(head.cy ?? 0),
+        head.focal ?? 0,
+      );
       hinge.rotation.x = 0.34 * head.jaw;
       mat.uniforms.power!.value = alpha;
     }
@@ -187,7 +194,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
       if (o instanceof T.Mesh) o.geometry.dispose();
     });
     mat.dispose();
-    hands.forEach((h) => h.mat.dispose());
+    hands.forEach((h) => {
+      h.mat.dispose();
+      h.mask.dispose();
+    });
     renderer?.dispose();
   }
   return { resize, render, dispose, accelerated: !!renderer };

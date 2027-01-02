@@ -23,7 +23,7 @@ export function softwareRenderer(canvas: HTMLCanvasElement) {
       h = image.height,
       color = image.data;
     scene.traverseVisible((o) => {
-      if (!(o instanceof Mesh)) return;
+      if (!(o instanceof Mesh) || !o.material.colorWrite) return;
       const { position: p, normal: n } = o.geometry.attributes,
         idx = o.geometry.index?.array;
       const alpha = o.material.uniforms.power.value;
@@ -33,6 +33,12 @@ export function softwareRenderer(canvas: HTMLCanvasElement) {
       for (let i = 0; i < p.count; i++) {
         const j = 4 * i;
         vec.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        const lens = o.material.uniforms.lens.value;
+        if (lens.z > 0) {
+          const scale = 1 / Math.max(0.35, 1 - vec.z / lens.z);
+          vec.x = lens.x + (vec.x - lens.x) * scale;
+          vec.y = lens.y + (vec.y - lens.y) * scale;
+        }
         v[j] = vec.x * k;
         v[j + 1] = -vec.y * k;
         v[j + 2] = vec.z;

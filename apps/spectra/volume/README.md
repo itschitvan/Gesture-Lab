@@ -1,67 +1,70 @@
-# SPECTRA 3D · See beneath.
+# SPECTRA V2
 
-Gesture Lab experiment 02 by Chitvan Sharma. Move a rectangular window over your reflection to see an articulated skull and hand illustration. The camera sees surface features only. The visualisation cannot reveal actual bones, measure anatomy or diagnose anything.
+Gesture Lab experiment 02 by Chitvan Sharma. Draw a persistent window over a live reflection. Face and hand landmarks drive an articulated skull and two procedural hands. This is an artistic simulation. A webcam cannot see inside a person or diagnose a condition.
 
-## Run
+## Run locally
 
-Use Node 24.12 or later in the 24.x line. In VS Code, open the repository folder containing package.json. Choose Terminal → New Terminal, then Command Prompt. Run each command at the root.
+Use Node 24.12 or newer in the 24.x series. From the repository root run the following commands in a terminal.
 
-```cmd
+```sh
 npm ci
 npm run verify
 npm run dev:spectra
 ```
 
-Select **Open 3D scanner** on the existing SPECTRA page. The direct development path is [/spectra/volume/](http://localhost:5173/spectra/volume/). The original 2D version remains available at /spectra/. Use npm run preview after building to check /Gesture-Lab/spectra/volume/. Serve the full dist folder with the configured LAB_BASE. Use HTTPS outside localhost.
+Open [SPECTRA](http://localhost:5173/spectra/) in desktop Chrome or Edge and select **Start camera**. V2 also works at [/spectra/volume/](http://localhost:5173/spectra/volume/). The [original 2D study](http://localhost:5173/spectra/?classic=1) is preserved. The earlier 3D release remains at commit `c2f617c`.
 
-The initial installation fetches dependencies and two checksum-pinned models. Live mode requires camera access, WebGL 2, module workers, OffscreenCanvas and createImageBitmap. Try current desktop Chrome or Edge with graphics acceleration enabled. The demo has a lower-speed software renderer when WebGL is unavailable.
+The asset script verifies both model checksums and stages the local WASM runtime. Serve the complete build from HTTPS or localhost. The default preview after `npm run build` and `npm run preview` is [the repository subpath](http://localhost:4173/Gesture-Lab/spectra/). Set `LAB_BASE=/` for a domain root during both build and preview. The separate LYRA and PRISM routes have no dependency on this scanner.
 
-## Try it
+V2 requests video only after permission. The app processes frames locally and releases the stream on Stop, navigation or tab hiding. Model workers restrict fetches to the serving origin. The initial install needs network access for dependencies and model assets. No paid service or key is needed.
 
-Choose **Try demo** for synthetic motion, or **Start camera** and allow video access. Start with a straight-on face in even light. Hold up an open palm. Close your thumb and index finger near a border to move it, or near a corner to resize. Open your fingers to leave the window there. Mouse and touch can drag inside the rectangle or on a corner. The earlier 2D version retains its two-hand drawing gesture.
+## Use the scanner
 
-| Control | Action |
+1. Start with an open hand fully visible. Bring the thumb and index finger together in empty space. Hold briefly and draw a diagonal to the other corner. Release to leave the scan in place.
+2. Draw a shallow box for a horizontal strip or a narrow one for a vertical strip. Create up to eight. Move hands through their interiors freely.
+3. Pinch a border to select and move its window. Pinch a corner to resize. Open your fingers between actions. A cursor indicates a candidate and a brighter boundary indicates the active area.
+4. Hold a pinch over **−** for 650 ms to delete the selection or **Clear** for 950 ms to remove all windows. Keep the pointer inside the target while the ring fills.
+5. Positions survive release, pause, tracking loss and viewport changes within a session. Stop ends that session. If the camera disconnects, reconnect and select **Start camera** again.
+
+Pointer and touch can draw in empty space, drag a window from inside, or resize from a corner. **Try demo** uses synthetic motion to exercise the display without granting camera permission. Only camera mode uses the landmarker models.
+
+| Key | Action |
 | --- | --- |
-| Arrows or Shift + arrows | Move or resize selection |
-| N or Delete | Add or remove window, up to four |
-| Space or R | Pause or reset windows |
-| F, H or D | Fullscreen, hide controls, diagnostics |
-| Bones | Show or hide skeletal meshes |
-| Escape | Cancel an active drag, otherwise stop |
-| Stop | Release camera and return to start |
+| N / X / V | Add a box / horizontal strip / vertical strip |
+| ] / Delete / C | Select next / delete selected / clear all |
+| Arrows / Shift + arrows | Move / resize selected |
+| R / Space | Restore the centered window / pause or resume |
+| D / H / F | Diagnostics / hide interface / fullscreen |
+| Escape | Cancel current manipulation or stop |
 
-Pause freezes playback while the camera remains allocated. Stop, hiding the tab, disconnecting the camera or leaving the page releases the stream. Frames remain on the device. The application has no recording, analytics or upload endpoint. MediaPipe's SDK notice describes potential performance and usage metrics. See the bundled wasm/NOTICE.txt. The demo opens without starting either camera or tracker.
+## Why alignment changed
 
-## How the illusion works
+The previous scanner composited older detections over a continuously advancing video, smoothed using response times, and associated hands by nearest wrist. It inferred skull scale from the distance between the eyes alone. Its existing-window gesture could lose control on a single miss. The reference instead shows a diagonal draw, persistent regions and several narrow strips. It does not reveal its actual recognition algorithm.
 
-Think of one skeleton behind a sheet with cutouts. The cutouts move independently of the skeleton. Each camera frame feeds a single pose estimate shared by all windows, so overlapping regions never double the brightness.
+- **Timing and coordinates** — The main thread saves one full-resolution camera image and sends reduced copies to separate face and hand workers. Only matching timestamps can publish. The camera image and anatomy change together. A shared center-cover transform mirrors exactly once and maps to CSS pixels. A slow device will display fewer paired frames. During a miss the corresponding bones disappear instead of staying over newer pixels.
+- **Identity** — Each assignment considers palm motion, handedness, scale and missing observations for both hands together. Hidden identities survive brief dropouts. Filtering follows elapsed capture time and relative displacement. Large movements bypass most filtering. Every digit uses its own proportions, articulated shafts, wider ends and shaped tips. Palm orientation controls the carpal cluster.
+- **Skull** — The mirrored facial rotation and jaw score drive the licensed mesh. A robust fit estimates translation, scale and vertical proportion using sockets, nose, cheeks and moving chin. The shader projects the rotated skull using a pinhole model. The focal length estimate uses the displayed camera width. This is an approximation without device intrinsics. Hand coordinates have already undergone camera projection.
+- **Occlusion** — A palm fan and tapered finger ribbons write depth before the cranium. Detected hands are assumed in front of a face where they overlap. A single SVG clip path takes the union of the windows, so overlaps do not brighten twice. Both the subtle tint and the luminous pass are clipped. Diagnostic markers deliberately extend outside the windows.
+- **Input** — An open observation arms a hand. The close and release thresholds are 0.26 and 0.45 palm spans. A reaching index, confirmation time, movement threshold and grip ownership separate deliberate drawing from hand scanning. Tracking loss suspends a grip for up to 180 ms. A nearby returning owner can continue. Longer losses release the grip.
+- **Performance** — Only one capture is in flight. A busy worker pair skips intermediate video frames. The rolling delay adjusts sampling, input resolution from 512 to 896 pixels on the long edge, and the renderer pixel ratio. Both tasks share a cadence to preserve alignment. Hardware WebGL is preferred with a CPU inference fallback. Append `?delegate=cpu` or `?delegate=gpu` to compare. Live tracking still needs WebGL 2 for rendering and MediaPipe image handling, module workers, OffscreenCanvas and createImageBitmap. The demo has a software renderer.
 
-- **Coordinates.** The shared camera and fresh-frame scheduler feed an unmirrored bitmap into a dedicated worker. Shared project() maps normalized points through a centered cover crop and one horizontal reflection. All controls use CSS pixels. Depth uses the image width after scaling.
-- **Head.** A generic skull is anchored to the midpoint of the eye corners (33/133 and 362/263). Estimated socket spacing is 0.157 model units. Scale divides observed spacing by the projected model spacing, with a lower bound on foreshortening. The rotation comes from the MediaPipe facial matrix reflected into the mirrored view. The jawOpen score drives a hinge up to 0.34 rad. A chin residual compares the closed model to landmark 152. Expressions change that value. It is a visual diagnostic only.
-- **Hands.** Each set of 21 points drives 20 tapered segments and eight illustrative wrist elements. Segment length, orientation and radius follow the joints and palm span. The depth buffer handles overlap within the model. A fixed offset puts hands in front of the head. Monocular relative depth cannot reliably establish hand-to-face occlusion. Wrist matching can fail when hands cross.
-- **Mask.** One SVG clip path combines up to four rectangles over the rendered canvas. A scissor would require repeated draws or a separate union pass. Stencil or shader masks become useful for arbitrary shapes. Separate textures cost memory. Canvas 2D clipping is used by the original study. The 3D version reuses one projection, one render and one composited mask.
-- **Gestures.** An open observation arms the hand. Hover near an edge, close to claim, move or resize, release to commit. The pinch distance divided by palm size must fall below 0.25 to close and rise to 0.43 to release. Losing the hand releases ownership. An adaptive exponential filter smooths small movements and resets after long gaps.
-- **Scheduling.** Both pretrained detectors run serially on the same frame in a worker. No queue builds up. Stale results older than 350 ms are discarded. The long edge starts at 640 pixels and drops to 480 after slow inference. The display renders independently. Absolute world landmarks were omitted because this overlay needs screen alignment. No custom model training is claimed.
+## Verification
 
-## Reference and design decisions
+The automated suite includes hand crossing, fist rejection, short and long losses, asymmetric crop and mirroring, gesture ownership and confirmation, overlapping windows, strips, compound head rotations, jaw articulation, occlusion geometry and scheduling. Run focused tests with `node --test tests/spectra-volume.test.mjs tests/spectra-v2.test.mjs`.
 
-The 30.2-second source clip shows face guides and a hand moving a corner around 0.4–2.4 s, violet translucent bones across face and fingers around 6 s, several simultaneous rectangles around 12–15 s, and thin strips crossing the jaw and palm around 18–24 s. The fixed view, fine brackets and sharp clipping support the effect. The clip alone cannot establish its software, calibration, trigger thresholds, exact depth order or independent jaw rig. These are original engineering choices. No source frames are bundled.
+A desktop Chromium replay decoded 437 frames at 960 × 454 and ran the browser tasks with a 768-pixel input cap. The source was a screen capture with a pre-existing overlay and controls. There were 206 frames with one hand, 93 with two, 84 with a face and 39 with both a face and at least one hand. The median combined worker round trip was 216.5 ms, with a 398.9 ms 95th percentile on software graphics. These are offline replay measurements. The clip has no labelled ground truth. Feedback from the old graphics and partial faces makes the detection counts unsuitable as estimates for a clean webcam.
 
-## Evidence and remaining checks
+The median wrist and fingertip displacement from the model's raw observations was 0.68 px at replay size. Median socket and chin reprojection residuals were 1.30 px and 6.98 px on detected faces. These are internal fit checks only. They cannot measure physical accuracy. A separate native MediaPipe replay of the edited reference produced three draw-and-release events through the gesture controller. Some visible actions did not register. No user recordings, model outputs or test images are stored in this repository.
 
-All 33 repository tests passed with strict TypeScript and six production entries. Nine tests in tests/spectra-volume.test.mjs cover mirrored crops, synthetic yaw and roll, grip ownership, tracking loss, hit testing, resizing and jitter. Chrome showed the camera-free 3D demo, masking, keyboard resizing, diagnostics, pause and stop. The test browser blocked fullscreen and lacked WebGL. Its software renderer showed about 2 fps in one short check. This is unsuitable for evaluating live tracking. Both browser detector loaders initialized in an isolated check, but image inference there required WebGL.
+Browser checks covered camera denial, restart after a simulated track-ended event, pause, fullscreen, mobile and desktop resizing, pointer drawing, shortcuts and the production base path. Pixel comparison of a paused three-strip scene with bones on and off showed changes within all three strips and zero changed pixels outside them at a tolerance of four color levels.
 
-Independent CPU check using Python MediaPipe 1.5.0 in image mode with the same two model files, one warm-up followed by ten calls per detector, medians in milliseconds. Fixtures are from https://storage.googleapis.com/mediapipe-assets/ and excluded from the repository.
+A separate 60-second Chromium 158 run used a 960 × 454 virtual camera, CPU inference and software WebGL. After the first ten seconds, the two tasks returned 222 paired results at 4.43 updates per second. Capture-to-both-results delay was 193 ms at the median and 463.3 ms at the 95th percentile. The stream stayed active. These numbers fall short of the live targets. There was no physical GPU or webcam in this test. Vite also reports the Three.js chunk above its 500 kB pre-compression warning threshold.
 
-| Fixture | Faces | Hands | Face ms | Hands ms |
-| --- | ---: | ---: | ---: | ---: |
-| portrait.jpg | 1 | 0 | 13.97 | 26.01 |
-| woman_hands.jpg | 1 | 2 | 13.10 | 33.63 |
-| right_hands.jpg | 0 | 2 | 2.61 | 33.77 |
+## Live verification
 
-These are native still-image measurements. Live browser FPS, device-specific latency and physical camera alignment remain unverified. Vite flags the Three.js entry above 500 kB before gzip. Only this route loads the 3D code.
+Press **D** to compare coral raw points, mint filtered points and white model anchors. Check the eye offset and chin position visually when turning and opening the mouth. The panel shows the current eye and chin fit, yaw, pitch and roll, hand identities, interaction state, model times, result rate and capture-to-result delay. UI callbacks and submitted scene frames are shown separately. The delay excludes sensor exposure, camera buffering and display scanout.
 
-**Laptop protocol.** Check deny, retry, hidden tab, release and restart. Try 4:3 and 16:9 framing. Warm up 10 seconds and perform three 30-second runs. Record the actual camera resolution, browser, hardware and power mode. Check at least 30 rendered fps, targeting 60. Report median and p95 inference time, static landmark variation, estimated chin error divided by eye separation, dropout rate and time until stable reacquisition. Repeat with frontal view, ±20° roll, increasing yaw and brief palm occlusion. Use independent manual chin annotations for evaluation rather than relying solely on the built-in landmark. Repeat for fingertip jitter and flexion. Avoid retaining video without consent.
+Warm up for ten seconds. Draw three strips across the face and a separate window over each hand. Flex individual fingers, close a fist, rotate the palm, cross hands and cover the face briefly. Move rapidly, stop and confirm the bones settle over the same camera pixels. Turn the head and open the jaw. Repeat after fullscreen, resize and a camera restart. Keep the tab visible for a longer thermal run and compare GPU with CPU mode. Aim for 60 UI frames/s, 30 hand and 20–30 face updates/s and under 80 ms delay. Physical camera fit, actual GPU throughput, sustained thermal performance, complete hand overlap and fast motion under low light require device testing.
 
 ## Assets
 

@@ -1,28 +1,37 @@
 import "./style.css";
 import { openCamera, cameraMessage } from "../../../packages/camera/index.ts";
 import { scheduleFrames } from "../../../packages/vision/frames.ts";
-import { project } from "../../../packages/gestures/index.ts";
-import js from "@mediapipe/tasks-vision/vision_wasm_module_internal.js?url";
-import wasm from "@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url";
-import credits from "./credits.txt?url&no-inline";
-import { createScene, headPose, demo, type Head } from "./scene.ts";
 import {
-  Scanner,
-  hit,
-  dist,
-  smooth,
-  adjust,
-  type Palm,
-  type XYZ,
-} from "./scanner.ts";
-import { clamp } from "../geometry.ts";
+  Pipeline,
+  Scheduler,
+  hardwareDelegate,
+  type Result,
+} from "./pipeline.ts";
+import { Registration } from "./tracking.ts";
+import { debugCanvas, debugText } from "./diagnostics.ts";
+import credits from "./credits.txt?url&no-inline";
+import { createScene, demo } from "./scene.ts";
+import { Scanner, hit, adjust, limit, minStrip } from "./scanner.ts";
+import template from "./view.html?raw";
+import mark from "./mark.svg?url";
+document.body.innerHTML = template;
+(document.getElementById("mark") as HTMLImageElement).src = mark;
+(document.getElementById("classic") as HTMLAnchorElement).href =
+  import.meta.env.BASE_URL + "spectra/?classic=1";
+document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = mark;
 document
   .querySelectorAll<HTMLAnchorElement>(".credits")
   .forEach((a) => (a.href = credits));
 const el = (id: string) => document.getElementById(id)!;
 const button = (id: string) => el(id) as HTMLButtonElement;
 const video = document.querySelector("video")!,
-  canvas = document.querySelector("canvas")!;
+  canvas = el("skeleton") as HTMLCanvasElement;
+const feed = el("feed") as HTMLCanvasElement,
+  debug = el("debug") as HTMLCanvasElement;
+const sample = document.createElement("canvas"),
+  snapshot = sample.getContext("2d", { alpha: false })!,
+  present = feed.getContext("2d", { alpha: false })!;
+const cursor = el("cursor");
 const frames = el("frames"),
   dialog = document.querySelector("dialog")!,
   stats = document.querySelector("output")!;
@@ -37,7 +46,7 @@ let mode: "home" | "demo" | "camera" = "home",
   ready = false,
   busy = false;
 let controller: AbortController | undefined,
-  worker: Worker | undefined,
+  worker: Pipeline | undefined,
   epoch = 0;
 let w = innerWidth,
   h = innerHeight,
@@ -51,40 +60,59 @@ let lastResult = 0,
   delay = 0,
   faceMs = 0,
   handMs = 0,
-  quality = 640;
-let points: XYZ[] = [],
-  head: Head | undefined,
-  seen = -Infinity,
-  since = 0,
-  residual = 0,
-  nextId = 0;
-let palms: Palm[] = [];
-type Result = {
-  t: number;
-  face?: XYZ[];
-  matrix: number[];
-  jaw: number;
-  hands: XYZ[][];
-  faceMs: number;
-  handMs: number;
-};
+  processed = 0,
+  version = 0;
+let scheduler = new Scheduler(),
+  tracking = new Registration();
+let cameraDraws = 0,
+  queued = false;
 function resetTracks() {
-  points = [];
-  head = undefined;
-  seen = -Infinity;
-  palms = [];
-  windows.closed.clear();
-  windows.release();
+  version++;
+  tracking = new Registration();
+  windows.resetTracking();
+  cursor.hidden = true;
+  debug.getContext("2d")!.clearRect(0, 0, w, h);
+  if (mode === "camera") {
+    scene.render(undefined, 0, []);
+    feed.hidden = true;
+    video.hidden = false;
+  }
+}
+function renderLive() {
+  const palms = tracking.hands.tracks.filter((a) => a.seen === tracking.time);
+  scene.render(
+    tracking.head,
+    bones && tracking.rawFace.length ? 1.32 : 0,
+    bones ? palms.map((a) => ({ p: a.p, alpha: 1.12 })) : [],
+  );
+  if (!stats.hidden) debugCanvas(debug, tracking);
+  cameraDraws++;
 }
 function resize() {
   w = innerWidth;
   h = innerHeight;
   windows.resize(w, h);
-  scene.resize(w, h, Math.min(devicePixelRatio, quality === 480 ? 1 : 1.6));
+  debug.width = w;
+  debug.height = h;
+  scene.resize(
+    w,
+    h,
+    Math.min(devicePixelRatio, scheduler.resolution <= 640 ? 1 : 1.5),
+  );
   resetTracks();
   paint();
 }
+let prevLayout = "";
 function paint() {
+  const layout = JSON.stringify([
+    mode,
+    windows.rects,
+    windows.selected,
+    windows.hover,
+    windows.grip?.hit.index,
+  ]);
+  if (layout === prevLayout) return;
+  prevLayout = layout;
   frames.replaceChildren();
   el("mask").replaceChildren();
   if (mode === "home") return;
@@ -109,21 +137,26 @@ function paint() {
       width: Math.round(r.w) + "px",
       height: Math.round(r.h) + "px",
     });
-    if (windows.selected === i && r.w > 125)
+    if (windows.selected === i && r.w > 125 && r.h > 52)
       div.innerHTML =
         "<span>" + Math.round(r.w) + " × " + Math.round(r.h) + " px</span>";
     frames.append(div);
   });
   button("remove").disabled = !windows.rects.length;
-  button("add").disabled = windows.rects.length >= 4;
+  button("clear").disabled = !windows.rects.length;
+  for (const id of ["add", "row", "column"])
+    button(id).disabled = windows.rects.length >= limit;
 }
 function stop() {
   ++epoch;
-  worker?.terminate();
+  worker?.stop();
   worker = undefined;
   controller?.abort();
   controller = undefined;
-  ready = busy = false;
+  ready = busy = queued = false;
+  // Release all camera pixels when the session ends.
+  sample.width = feed.width = 1;
+  sample.height = feed.height = 1;
   resetTracks();
 }
 function enter(m: typeof mode) {
@@ -137,17 +170,19 @@ function enter(m: typeof mode) {
   body.className =
     m === "home" ? "" : m === "camera" ? "active live" : "active";
   controls.hidden = m === "home";
-  stats.hidden = true;
+  stats.hidden = debug.hidden = feed.hidden = true;
   el("pause").textContent = "Pause";
   el("overlay").setAttribute("aria-pressed", "true");
   el("status").textContent =
     m === "demo" ? "DEMO · SIMULATED" : m === "camera" ? "LOADING MODELS" : "";
   el("error").textContent = "";
   el("tip").textContent = "";
-  quality = 640;
+  scheduler = new Scheduler();
+  processed = cameraDraws = 0;
   lastResult = delay = faceMs = handMs = 0;
   resize();
-  windows.reset();
+  if (m === "camera") windows.clear();
+  else windows.reset();
   paint();
   window.scrollTo(0, 0);
 }
@@ -159,71 +194,54 @@ function exit(msg = "") {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 function result(data: Result) {
-  const t = performance.now(),
-    dt = Math.max(1, t - lastResult);
+  const t = performance.now();
   faceMs = data.faceMs;
   handMs = data.handMs;
   lastResult = t;
   delay = t - data.t;
-  if (quality === 640 && t - started > 4500 && faceMs + handMs > 65) {
-    quality = 480;
-    scene.resize(w, h, 1);
+  processed++;
+  const old = scheduler.resolution;
+  scheduler.measure(delay);
+  if (old <= 640 !== scheduler.resolution <= 640)
+    scene.resize(
+      w,
+      h,
+      Math.min(devicePixelRatio, scheduler.resolution <= 640 ? 1 : 1.5),
+    );
+  const live = tracking.update(data, sample, { width: w, height: h });
+  // Publish pixels and their detections in a single rendering turn. Do not
+  // composite a completed inference on top of a newer, still-playing frame.
+  if (feed.width !== sample.width || feed.height !== sample.height) {
+    feed.width = sample.width;
+    feed.height = sample.height;
   }
-  const source = { width: video.videoWidth, height: video.videoHeight };
-  if (!source.width || !source.height) return;
-  const k = Math.max(w / source.width, h / source.height);
-  const map = (p: XYZ) => ({
-    ...project(p, source, { width: w, height: h }),
-    z: -p.z * source.width * k,
-  });
-  if (data.face && data.face.length >= 468 && data.matrix?.length === 16) {
-    const fresh = t - seen > 230 || !head;
-    if (fresh) since = t;
-    points = smooth(fresh ? [] : points, data.face.map(map), dt);
-    const pose = headPose(points, data.matrix, data.jaw);
-    residual = pose.residual;
-    if (!fresh && head) {
-      const a = 1 - Math.exp(-dt / 42);
-      pose.q = head.q.slerp(pose.q, a);
-      pose.scale = head.scale + (pose.scale - head.scale) * a;
-      pose.jaw = head.jaw + (pose.jaw - head.jaw) * a;
-    }
-    head = pose;
-    seen = t;
+  present.drawImage(sample, 0, 0);
+  feed.hidden = false;
+  video.hidden = true;
+  const region = (id: string) => {
+    const box = el(id).getBoundingClientRect();
+    return box.width
+      ? { x: box.x - 7, y: box.y - 10, w: box.width + 14, h: box.height + 20 }
+      : undefined;
+  };
+  if (!dialog.open)
+    windows.track(
+      live,
+      data.t,
+      windows.rects.length
+        ? { delete: region("remove"), clear: region("clear") }
+        : {},
+    );
+  if (!stats.hidden) stats.dataset.input = windows.state;
+  const p = windows.cursor;
+  cursor.hidden = !p || dialog.open;
+  if (p) {
+    cursor.style.transform = "translate(" + p.x + "px," + p.y + "px)";
+    cursor.style.setProperty("--progress", windows.progress * 360 + "deg");
+    cursor.dataset.action = windows.command ?? windows.state;
   }
-  const old = palms.filter((a) => t - a.seen < 210);
-  const raw = data.hands
-    .filter((p) => p.length === 21)
-    .map((hand) => hand.map(map));
-  const pairs = raw
-    .flatMap((p, i) => old.map((a) => ({ a, i, d: dist(a.p[0]!, p[0]!) })))
-    .sort((a, b) => a.d - b.d);
-  const match = new Map<number, Palm>(),
-    used = new Set<number>();
-  for (const { a, i, d } of pairs) {
-    if (
-      match.has(i) ||
-      used.has(a.id) ||
-      d > Math.max(80, dist(a.p[0]!, a.p[9]!) * 0.9)
-    )
-      continue;
-    match.set(i, a);
-    used.add(a.id);
-  }
-  const current = raw.map((p, i) => {
-    const a = match.get(i);
-    return {
-      p: smooth(a?.p ?? [], p, dt),
-      id: a?.id ?? nextId++,
-      seen: t,
-      born: a?.born ?? t,
-    };
-  });
-  palms = current.concat(old.filter((a) => !used.has(a.id))).slice(0, 2);
-  const before = windows.hover,
-    was = windows.grip;
-  windows.track(current);
-  if (before !== windows.hover || was || windows.grip) paint();
+  paint();
+  renderLive();
 }
 async function start() {
   if (!scene.accelerated) {
@@ -245,81 +263,85 @@ async function start() {
       throw Error("Use a modern browser over HTTPS or localhost.");
     controller = new AbortController();
     await openCamera(video, controller.signal, () => {
-      if (id === epoch) exit("Camera disconnected.");
+      if (id === epoch)
+        exit("Camera disconnected. Reconnect it and select Start camera.");
     });
     if (epoch !== id) return;
     enter("camera");
-    worker = new Worker(new URL("./vision.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    function failure(e: unknown) {
-      if (id !== epoch) return;
-      console.error(e);
-      exit(
-        "Tracking could not start. Reload in Chrome or Edge, or try the demo.",
-      );
-    }
-    worker.onerror = (e) => failure(e.message);
-    worker.onmessage = ({ data }) => {
-      if (id !== epoch) return;
-      if (data.error) return failure(data.error);
-      if (data.ready) {
-        ready = true;
-        el("status").textContent = "LIVE · SIMULATED";
-        return;
-      }
-      busy = false;
-      if (!paused && performance.now() - data.t < 350) result(data);
-    };
-    const url = (path: string) => new URL(path, document.baseURI).href;
-    worker.postMessage({
-      base: url(import.meta.env.BASE_URL),
-      js: url(js),
-      wasm: url(wasm),
-    });
+    worker = new Pipeline();
+    const preference = new URLSearchParams(location.search).get("delegate");
+    await worker.start(
+      preference === "gpu" || (preference !== "cpu" && hardwareDelegate()),
+    );
+    if (id !== epoch) return;
+    ready = true;
+    el("status").textContent = "LIVE · SIMULATED";
+    started = performance.now();
     scheduleFrames(
       video,
       controller.signal,
-      (t) => {
-        if (!paused) void capture(t);
+      () => {
+        if (paused) return;
+        if (busy) {
+          queued = true;
+          return;
+        }
+        void capture();
       },
-      32,
+      75,
     );
-    setTimeout(() => {
-      if (epoch === id && !ready) failure("Model timeout");
-    }, 45000);
   } catch (e) {
-    if (id === epoch)
-      exit(e instanceof DOMException ? cameraMessage(e) : String(e));
-  }
-}
-async function capture(t: number) {
-  if (busy || !worker || !ready || video.readyState < 2) return;
-  const id = epoch;
-  busy = true;
-  try {
-    const k = Math.min(
-      1,
-      quality / Math.max(video.videoWidth, video.videoHeight),
-    );
-    const bitmap = await createImageBitmap(video, {
-      resizeWidth: Math.round(video.videoWidth * k),
-      resizeHeight: Math.round(video.videoHeight * k),
-      resizeQuality: "low",
-    });
-    if (id !== epoch || paused) {
-      bitmap.close();
-      if (id === epoch) busy = false;
-      return;
+    if (id === epoch) {
+      console.error(e);
+      exit(
+        e instanceof DOMException
+          ? cameraMessage(e)
+          : "Camera or tracking unavailable. Try Chrome or Edge with graphics acceleration enabled.",
+      );
     }
-    worker.postMessage({ bitmap, t }, [bitmap]);
-  } catch {
-    if (id === epoch)
-      exit("Could not read the camera frame. Try restarting the camera.");
   }
 }
-const fade = (t: number, start: number, end: number) =>
-  clamp(Math.min((t - start) / 110, (240 - t + end) / 130), 0, 1);
+async function capture() {
+  const t = performance.now();
+  if (
+    busy ||
+    paused ||
+    !worker ||
+    !ready ||
+    video.readyState < 2 ||
+    !scheduler.due(t)
+  )
+    return;
+  const id = epoch,
+    rev = version;
+  busy = true;
+  queued = false;
+  scheduler.admit(t);
+  try {
+    if (
+      sample.width !== video.videoWidth ||
+      sample.height !== video.videoHeight
+    ) {
+      sample.width = video.videoWidth;
+      sample.height = video.videoHeight;
+      tracking = new Registration();
+      windows.resetTracking();
+    }
+    snapshot.drawImage(video, 0, 0);
+    const data = await worker.process(sample, t, scheduler.resolution);
+    if (id === epoch && !paused && rev === version) result(data);
+  } catch (e) {
+    if (id === epoch) {
+      console.error(e);
+      exit("Tracking interrupted. Start the camera again.");
+    }
+  } finally {
+    if (id === epoch) {
+      busy = false;
+      if (queued) void capture();
+    }
+  }
+}
 function draw(t: number) {
   frame = requestAnimationFrame(draw);
   if (!scene.accelerated && t - prev < 45) return;
@@ -337,55 +359,54 @@ function draw(t: number) {
     const { head, p } = demo(w, h, clock, false);
     scene.render(head, bones ? 1.22 : 0, bones ? [{ p, alpha: 1 }] : []);
   } else {
-    const now = paused ? lastResult : t;
-    if (windows.grip && windows.grip.owner >= 0 && now - lastResult > 240) {
-      windows.release();
-      paint();
-    }
-    scene.render(
-      head,
-      bones ? fade(now, since, seen) * 1.16 : 0,
-      bones
-        ? palms.map((a) => ({ p: a.p, alpha: fade(now, a.born, a.seen) }))
-        : [],
-    );
-    if (!ready) tip = "Loading face and hand tracking…";
-    else if (now - seen > 480 && !palms.some((p) => now - p.seen < 480))
-      tip = "Move your face or hand into view";
+    if (!ready) tip = "Loading local tracking models…";
+    else if (!lastResult) tip = "Finding your hands and face…";
+    else if (!windows.rects.length)
+      tip = "Pinch in open space, draw a rectangle, then release";
+    else if (windows.command)
+      tip =
+        windows.command === "clear"
+          ? "Hold to clear all windows"
+          : "Hold to delete the selected window";
+    else if (windows.grip) tip = "Release to place · " + windows.state;
+    else if (!paused && t - lastResult > 1200)
+      tip = "Waiting for a new camera frame…";
   }
-  if (!windows.rects.length) tip = "Press + to add a scan window";
-  if (!tip && t - started < 7000)
+  if (!tip && t - started < 10500)
     tip =
       mode === "camera"
-        ? "Pinch an edge to move or a corner to resize"
-        : "Drag the window to move it or a corner to resize";
+        ? "Pinch a border to move or a corner to resize"
+        : "Drag empty space to draw or grab a corner to resize";
   if (paused) tip = "Paused";
   if (el("tip").textContent !== tip) el("tip").textContent = tip;
   framesCount++;
-  if (t - second > 1000) {
-    const fps = Math.round((framesCount * 1000) / (t - second));
-    second = t;
-    framesCount = 0;
+  if (t - second >= 1000) {
+    const hz = 1000 / (t - second);
+    const fps = Math.round(framesCount * hz),
+      inference = (processed * hz).toFixed(1);
     stats.textContent =
-      "Render  " +
-      fps +
-      " fps" +
-      (mode === "demo"
-        ? "\nSynthetic motion"
-        : lastResult
-          ? "\nFace    " +
-            faceMs.toFixed(1) +
-            " ms\nHands   " +
-            handMs.toFixed(1) +
-            " ms\nDelay   " +
-            delay.toFixed(1) +
-            " ms\nChin Δ  " +
-            (t - seen < 240 ? residual.toFixed(1) + " px" : "—") +
-            "\nCamera  " +
-            video.videoWidth +
-            " × " +
-            video.videoHeight
-          : "\nWaiting for tracker");
+      mode === "demo"
+        ? "Render  " + fps + " fps · Demo motion"
+        : [
+            "UI " +
+              fps +
+              " fps   Scene " +
+              (cameraDraws * hz).toFixed(1) +
+              " fps",
+            "Hand " + inference + " Hz   " + handMs.toFixed(1) + " ms",
+            "Face " + inference + " Hz   " + faceMs.toFixed(1) + " ms",
+            "Frame → result   " + delay.toFixed(1) + " ms",
+            (worker?.delegate ?? "…") +
+              " · " +
+              scheduler.resolution +
+              " px max · " +
+              video.videoWidth +
+              "×" +
+              video.videoHeight,
+            debugText(tracking, windows),
+          ].join("\n");
+    second = t;
+    framesCount = processed = cameraDraws = 0;
   }
 }
 frames.onpointerdown = (e) => {
@@ -411,6 +432,12 @@ frames.onpointermove = (e) => {
     paint();
   }
 };
+frames.onpointercancel = () => {
+  if (windows.grip?.owner === -1) {
+    windows.release(true);
+    paint();
+  }
+};
 frames.onlostpointercapture = () => {
   if (windows.grip?.owner === -1) {
     windows.release();
@@ -422,7 +449,9 @@ button("demo").onclick = () => enter("demo");
 button("exit").onclick = () => exit();
 button("pause").onclick = () => {
   paused = !paused;
-  windows.release();
+  version++;
+  windows.resetTracking();
+  cursor.hidden = true;
   paint();
   if (mode === "camera") {
     if (paused) video.pause();
@@ -441,12 +470,25 @@ button("add").onclick = () => {
   windows.add();
   paint();
 };
+button("row").onclick = () => {
+  windows.add("row");
+  paint();
+};
+button("column").onclick = () => {
+  windows.add("column");
+  paint();
+};
+button("clear").onclick = () => {
+  windows.clear();
+  paint();
+};
 button("remove").onclick = () => {
   windows.remove();
   paint();
 };
 button("overlay").onclick = () => {
   bones = !bones;
+  if (mode === "camera") renderLive();
   el("overlay").setAttribute("aria-pressed", String(bones));
 };
 button("full").disabled = !document.fullscreenEnabled;
@@ -459,7 +501,11 @@ button("full").onclick = () => {
     el("status").textContent = "FULLSCREEN BLOCKED";
   });
 };
-button("help").onclick = () => dialog.showModal();
+button("help").onclick = () => {
+  windows.resetTracking();
+  cursor.hidden = true;
+  dialog.showModal();
+};
 button("close").onclick = () => dialog.close();
 document.onkeydown = (e) => {
   if (
@@ -486,6 +532,9 @@ document.onkeydown = (e) => {
     r: "reset",
     f: "full",
     n: "add",
+    c: "clear",
+    x: "row",
+    v: "column",
     delete: "remove",
   };
   if (action[key]) {
@@ -493,7 +542,15 @@ document.onkeydown = (e) => {
     button(action[key]).click();
   }
   if (key === "h") body.classList.toggle("quiet");
-  if (key === "d") stats.hidden = !stats.hidden;
+  if (key === "d") {
+    stats.hidden = !stats.hidden;
+    debug.hidden = stats.hidden;
+    if (mode === "camera" && !stats.hidden) debugCanvas(debug, tracking);
+  }
+  if (key === "]" && windows.rects.length > 1) {
+    windows.selected = (windows.selected + 1) % windows.rects.length;
+    paint();
+  }
   const i = windows.selected,
     r = windows.rects[i];
   if (r && key.startsWith("arrow")) {
@@ -506,6 +563,7 @@ document.onkeydown = (e) => {
       key === "arrowup" ? -8 : key === "arrowdown" ? 8 : 0,
       w,
       h,
+      minStrip,
     );
     paint();
   }

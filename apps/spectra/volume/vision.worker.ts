@@ -1,9 +1,22 @@
+// Module workers have a separate fetch context from the page. Keep SDK
+// downloads on this origin, including when the host sets no worker CSP.
+const localFetch = self.fetch.bind(self);
+self.fetch = (input, init) => {
+  const url = new URL(
+    input instanceof Request ? input.url : String(input),
+    self.location.href,
+  );
+  if (url.origin !== self.location.origin)
+    return Promise.resolve(new Response(null, { status: 204 }));
+  return localFetch(input, init);
+};
 import {
   FaceLandmarker,
   HandLandmarker,
   FilesetResolver,
 } from "@mediapipe/tasks-vision";
-let face: FaceLandmarker, hands: HandLandmarker;
+
+let model: FaceLandmarker | HandLandmarker;
 self.onmessage = async ({ data }) => {
   try {
     if (data.base) {
@@ -11,33 +24,40 @@ self.onmessage = async ({ data }) => {
         data.base + "wasm",
         true,
       );
-      const options = (model: string) => ({
-        baseOptions: {
-          modelAssetPath: data.base + "models/" + model + ".task",
-        },
-        runningMode: "VIDEO" as const,
-      });
       files.wasmLoaderPath = data.js;
       files.wasmBinaryPath = data.wasm;
-      face = await FaceLandmarker.createFromOptions(files, {
-        ...options("face"),
-        numFaces: 1,
-        outputFacialTransformationMatrixes: true,
-        outputFaceBlendshapes: true,
-      });
-      // A second import identity reinstalls the module factory consumed by the face task.
-      files.wasmLoaderPath = data.js + "#hands";
-      hands = await HandLandmarker.createFromOptions(files, {
-        ...options("hand"),
-        numHands: 2,
-      });
+      const options = {
+        baseOptions: {
+          modelAssetPath: data.base + "models/" + data.kind + ".task",
+          delegate: data.delegate,
+        },
+        runningMode: "VIDEO" as const,
+      };
+      if (data.kind === "face") {
+        model = await FaceLandmarker.createFromOptions(files, {
+          ...options,
+          numFaces: 1,
+          minFaceDetectionConfidence: 0.45,
+          minFacePresenceConfidence: 0.45,
+          outputFacialTransformationMatrixes: true,
+          outputFaceBlendshapes: true,
+        });
+      } else {
+        model = await HandLandmarker.createFromOptions(files, {
+          ...options,
+          numHands: 2,
+          minHandDetectionConfidence: 0.42,
+          minHandPresenceConfidence: 0.42,
+          minTrackingConfidence: 0.45,
+        });
+      }
       self.postMessage({ ready: true });
-    } else {
-      const { bitmap, t } = data;
-      const t0 = performance.now(),
-        f = face.detectForVideo(bitmap, t),
-        t1 = performance.now();
-      const h = hands.detectForVideo(bitmap, t);
+      return;
+    }
+    const { bitmap, t } = data;
+    const start = performance.now();
+    if (model instanceof FaceLandmarker) {
+      const f = model.detectForVideo(bitmap, t);
       self.postMessage({
         t,
         face: f.faceLandmarks[0],
@@ -46,9 +66,16 @@ self.onmessage = async ({ data }) => {
           f.faceBlendshapes[0]?.categories.find(
             (c) => c.categoryName === "jawOpen",
           )?.score ?? 0,
+        faceMs: performance.now() - start,
+      });
+    } else {
+      const h = model.detectForVideo(bitmap, t);
+      self.postMessage({
+        t,
         hands: h.landmarks,
-        faceMs: t1 - t0,
-        handMs: performance.now() - t1,
+        sides: h.handedness.map((items) => items[0]?.categoryName),
+        scores: h.handedness.map((items) => items[0]?.score),
+        handMs: performance.now() - start,
       });
     }
   } catch (e) {

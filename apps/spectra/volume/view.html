@@ -1,0 +1,125 @@
+<video playsinline muted></video><canvas id="feed" hidden></canvas>
+<svg width="0" height="0" aria-hidden="true">
+  <defs>
+    <clipPath id="mask" clipPathUnits="userSpaceOnUse"></clipPath>
+  </defs>
+</svg>
+<div id="plate" aria-hidden="true">
+  <div class="dial"></div>
+  <div class="axis"></div>
+  <div class="ticks"></div>
+  <div class="frame homeFrame"></div>
+</div>
+<div id="tint"></div>
+<div id="scan"><canvas id="skeleton"></canvas></div>
+<canvas id="debug" hidden></canvas>
+<div id="cursor" hidden></div>
+<div id="frames" aria-hidden="true"></div>
+<header class="chrome">
+  <div class="brand"><img id="mark" width="29" alt="" />Gesture Lab</div>
+  <span class="number">EXPERIMENT &nbsp; 02</span
+  ><span id="status" role="status"></span
+  ><button id="help" aria-label="Help and credits">?</button>
+</header>
+<main>
+  <div class="overline"><i></i> SKELETAL SIMULATION &nbsp; / &nbsp; V2</div>
+  <h1>SPECTRA</h1>
+  <h2>See beneath.</h2>
+  <p>
+    Pinch and draw a window in the air. Move a hand or your face through it to
+    reveal a 3D skeleton.
+  </p>
+  <div class="actions">
+    <button id="start" disabled>
+      <svg viewBox="0 0 24 24">
+        <rect x="2" y="6" width="13" height="12" rx="2" />
+        <path d="M15 10l6-4v12l-6-4" /></svg
+      >Start camera
+    </button>
+    <button id="demo" disabled>
+      <svg viewBox="0 0 24 24"><path d="M6 4l13 8-13 8Z" /></svg>Try demo
+    </button>
+  </div>
+  <p class="small">
+    Frames stay on this device. No recording.<br />Digital simulation only. No
+    medical use.
+  </p>
+  <div id="error" role="alert"></div>
+</main>
+<footer>
+  <span>CHITVAN SHARMA</span
+  ><a class="credits" target="_blank">Model credits</a>
+</footer>
+<aside class="chrome" hidden>
+  <p id="tip"></p>
+  <nav aria-label="Scan controls">
+    <button id="pause">Pause</button><button id="reset">Reset</button
+    ><button id="add" aria-label="Add window" title="Add window (N)">+</button
+    ><button
+      id="remove"
+      aria-label="Remove window"
+      title="Remove window (Delete)"
+    >
+      −
+    </button>
+    <button id="row" aria-label="Horizontal strip" title="Horizontal strip (X)">
+      <svg viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="6" /></svg>
+    </button>
+    <button id="column" aria-label="Vertical strip" title="Vertical strip (V)">
+      <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="20" /></svg>
+    </button>
+    <button id="clear" title="Clear all (C)">Clear</button>
+    <button id="overlay" aria-pressed="true">Bones</button
+    ><button id="full" aria-label="Fullscreen" title="Fullscreen (F)">
+      <svg viewBox="0 0 24 24">
+        <path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" />
+      </svg></button
+    ><button id="exit">Stop</button>
+  </nav>
+</aside>
+<output hidden></output>
+<dialog>
+  <button id="close" aria-label="Close">×</button>
+  <h2>Scan controls</h2>
+  <p>
+    Start with an open hand. Pinch your thumb and index finger together in empty
+    space, draw to the opposite corner and release. Draw a shallow or narrow box
+    for a strip.
+  </p>
+  <p>
+    Pinch a border to select and move a window, or a corner to resize it. Hold a
+    pinch over − to delete the selection or over Clear to remove all windows.
+    Open your fingers before each new pinch.
+  </p>
+  <p>
+    Mouse and touch also work. Drag inside a window to move it. Up to eight
+    windows can share the same scene.
+  </p>
+  <dl>
+    <dt>Space</dt>
+    <dd>Pause or resume</dd>
+    <dt>R / F</dt>
+    <dd>Reset / fullscreen</dd>
+    <dt>N / Delete</dt>
+    <dd>Add / remove</dd>
+    <dt>X / V</dt>
+    <dd>Horizontal / vertical strip</dd>
+    <dt>] / C</dt>
+    <dd>Next window / clear all</dd>
+    <dt>H / D</dt>
+    <dd>Hide controls / diagnostics</dd>
+    <dt>Esc</dt>
+    <dd>Cancel a drag or stop</dd>
+  </dl>
+  <p>
+    Use arrow keys to move the selected window. Hold Shift to resize. Stop
+    releases the camera.
+  </p>
+  <p class="small">
+    The demo uses synthetic motion. Live mode estimates surface landmarks
+    locally with MediaPipe. Camera frames stay on this device. The model cannot
+    reveal your bones or diagnose anything.
+  </p>
+  <a class="credits" target="_blank">BodyParts3D and software credits</a
+  ><a id="classic">Open the original 2D study</a>
+</dialog>
