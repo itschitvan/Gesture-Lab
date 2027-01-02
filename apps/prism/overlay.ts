@@ -19,6 +19,8 @@ export function drawOverlay(
   technical: boolean,
   demo: boolean,
   alpha: number,
+  markers = true,
+  skeleton = false,
 ) {
   ctx.clearRect(0, 0, w, h);
   function path(points: Point[], loop: boolean, color: string) {
@@ -44,16 +46,18 @@ export function drawOverlay(
   ctx.lineWidth = 1;
   ctx.globalAlpha = alpha;
   path(quad, true, demo ? "#ffffffc7" : "#ffffff90");
-  if (technical) {
-    path(
-      quad.slice(0, 3).filter((_, i) => i !== 1),
-      false,
-      "#fff6",
-    );
+  if (technical || skeleton) {
+    if (technical)
+      path(
+        quad.slice(0, 3).filter((_, i) => i !== 1),
+        false,
+        "#fff6",
+      );
     if (sample)
       for (const hand of sample.live) {
         if (!hand) continue;
-        const pts = hand.points.map(sample.map);
+        ctx.globalAlpha = quad.length ? alpha : 1;
+        const pts = hand.filtered.map(sample.map);
         for (const chain of chains)
           path(
             chain.map((i) => pts[i]!),
@@ -64,27 +68,28 @@ export function drawOverlay(
       }
   }
   ctx.globalAlpha = quad.length ? alpha : 1;
-  dots.forEach((p, i) => {
-    const radius = demo ? 6 : 4;
-    circle(p, radius + 2, "#0007");
-    circle(p, radius, "#fff");
-    circle(p, radius + 4, "#ffffffb0", false);
-    if (technical) {
-      ctx.font = "12px monospace";
-      ctx.fillStyle = "white";
-      ctx.shadowColor = "black";
-      ctx.shadowBlur = 4;
-      ctx.fillText(
-        (quad.length ? ["A4", "A8", "B8", "B4"][i] : "tip") +
-          " " +
-          (p.x * w).toFixed(0) +
-          ", " +
-          (p.y * h).toFixed(0),
-        p.x * w + 12,
-        p.y * h - 10,
-      );
-      ctx.shadowBlur = 0;
-    }
-  });
+  if (markers || technical)
+    dots.forEach((p, i) => {
+      const radius = demo ? 6 : 4;
+      circle(p, radius + 2, "#0007");
+      circle(p, radius, "#fff");
+      circle(p, radius + 4, "#ffffffb0", false);
+      if (technical) {
+        ctx.font = "12px monospace";
+        ctx.fillStyle = "white";
+        ctx.shadowColor = "black";
+        ctx.shadowBlur = 4;
+        ctx.fillText(
+          (quad.length ? ["A4", "A8", "B8", "B4"][i] : "tip") +
+            " " +
+            (p.x * w).toFixed(0) +
+            ", " +
+            (p.y * h).toFixed(0),
+          p.x * w + 12,
+          p.y * h - 10,
+        );
+        ctx.shadowBlur = 0;
+      }
+    });
   ctx.restore();
 }

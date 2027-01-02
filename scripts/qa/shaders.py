@@ -73,6 +73,7 @@ def render(effect=None,t=0):
     d=[.85+.03*math.sin(t),.65+.17*math.sin(t),1,1]
     data=[0,0,0,0,2,0,0,0,0,2,0,0]+a+b+c+a+c+d
     gl.glBufferData(34962,4*len(data),floats(*data),35048)
+    flag('grid',0)
     flag('baseLayer',1)
     gl.glDrawArrays(4,0,3)
     if effect is not None:
@@ -82,15 +83,21 @@ def render(effect=None,t=0):
         pair('direction',math.cos(angle),math.sin(angle))
         scalar('strength',.75+.21*math.sin(t))
         scalar('angle',angle)
-        gl.glUniform3fv(loc('weights'),1,floats(*effect))
-        gl.glDrawArrays(4,3,6)
+        gl.glUniform3fv(loc('weights'),1,floats(*effect[:3]))
+        gl.glUniform3fv(loc('extra'),1,floats(*(effect[3:] or [0,0,0])))
+        scalar('clock',t)
+        flag('grid',1)
+        gl.glUniform2fv(loc('corners[0]'),4,floats(*(a[:2]+b[:2]+c[:2]+d[:2])))
+        gl.glDisableVertexAttribArray(0)
+        gl.glDrawArrays(4,0,16*16*6)
+        gl.glEnableVertexAttribArray(0)
     gl.glReadPixels(0,0,w,h,6408,5121,out)
     assert gl.glGetError()==0
     return out.raw
 base=render()
 frames=[]
-for i in range(3):
-    frame=render([int(i==j) for j in range(3)])
+for i in range(6):
+    frame=render([int(i==j) for j in range(6)])
     assert frame not in frames
     frames.append(frame)
     changed=0
@@ -103,7 +110,7 @@ for i in range(3):
             for (j,k),(l,m) in zip([(.25,.79),(.17,.32),(.80,.14),(.85,.65)],[(.17,.32),(.80,.14),(.85,.65),(.25,.79)]):
                 assert (l-j)*(Y-k)-(m-k)*(X-j)>-.00002
     assert changed>w*h*.20
-    print(['Chroma','Contour','Thermal'][i],changed,'changed pixels, zero outside',flush=True)
+    print(['Chroma','Contour','Thermal','Liquid','Foil','Echo'][i],changed,'changed pixels, zero outside',flush=True)
 if len(sys.argv)>1:
     path=Path(sys.argv[1])
     path.mkdir(parents=True,exist_ok=True)

@@ -508,3 +508,94 @@ dd {
     transition: none !important;
   }
 }
+body.conceal #hud,
+body.conceal #overlay {
+  visibility: hidden;
+}
+body.conceal {
+  cursor: none;
+}
+body.fade .ui:not(:focus-within) * {
+  pointer-events: none;
+}
+.tools,
+#presets {
+  position: relative;
+}
+body:not([data-mode="home"]) footer > div,
+.panel {
+  background: rgba(14, 14, 19, 0.74);
+  border: 1px solid #ffffff29;
+  border-radius: 32px;
+  backdrop-filter: blur(16px);
+  padding: 2px 18px;
+  gap: 18px;
+}
+.panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  bottom: calc(100% + 12px);
+  right: 0;
+  border-radius: 18px;
+  padding: 6px;
+  gap: 0;
+  z-index: 3;
+  min-width: 138px;
+}
+.panel button {
+  font-size: 0.9rem;
+  width: 100%;
+  border-radius: 12px;
+}
+.panel button:hover,
+.panel button[aria-pressed="true"] {
+  background: #ffffff18;
+}
+#presets .panel button:after,
+#presets #more:after {
+  display: none;
+}
+#hud {
+  font-size: clamp(10px, 1vw, 13px);
+  max-width: 92vw;
+  max-height: 70vh;
+  overflow: auto;
+  z-index: 2;
+}
+@media (max-width: 980px) {
+  body:not([data-mode="home"]) footer {
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-bottom: 2dvh;
+  }
+  body:not([data-mode="home"]) footer > div {
+    width: min(460px, 96vw);
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 14px;
+  }
+  #message {
+    bottom: 130px;
+  }
+  #presets:has(.panel:not([hidden])) {
+    z-index: 4;
+  }
+  #presets button,
+  .tools button {
+    font-size: 0.84rem;
+  }
+  #presets svg {
+    display: none;
+  }
+}
+@media (max-height: 550px) {
+  .panel {
+    max-height: 55vh;
+    overflow: auto;
+  }
+  .panel button {
+    min-height: 40px;
+  }
+}

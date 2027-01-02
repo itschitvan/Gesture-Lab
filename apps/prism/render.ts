@@ -2,11 +2,20 @@ import effects from "./effects.glsl?raw";
 import { surface, type Point } from "./geometry.ts";
 const vert = `#version 300 es
 layout(location=0) in vec4 data;
+uniform bool grid;
+uniform vec2 corners[4];
 out vec2 screen;
 out vec2 uv;
 void main(){
  screen=data.xy;
  uv=data.zw;
+ if(grid){
+   const int offsets[6]=int[6](0,1,18,0,18,17);
+   int cell=gl_VertexID/6;
+   int vertex=cell/16*17+cell%16+offsets[gl_VertexID%6];
+   uv=vec2(vertex%17,vertex/17)/16.;
+   screen=mix(mix(corners[1],corners[2],uv.x),mix(corners[0],corners[3],uv.x),uv.y);
+ }
  gl_Position=vec4(screen*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
 }`;
 const frag = `#version 300 es
@@ -15,7 +24,8 @@ in vec2 screen;
 in vec2 uv;
 uniform sampler2D cam;
 uniform vec2 scale,center,direction;
-uniform vec3 weights;
+uniform vec3 weights,extra,gesture;
+uniform float clock;
 uniform bool light,baseLayer;
 uniform float strength,angle,opacity,stretch;
 out vec4 color;
@@ -33,6 +43,9 @@ void main(){
  if(weights.x>.0001)fx+=weights.x*chroma(p);
  if(weights.y>.0001)fx+=weights.y*contour(p);
  if(weights.z>.0001)fx+=weights.z*thermal(p);
+ if(extra.x>.0001)fx+=extra.x*liquid(p);
+ if(extra.y>.0001)fx+=extra.y*foil(p);
+ if(extra.z>.0001)fx+=extra.z*echo(p);
  color=vec4(fx,opacity);
 }`;
 export type Frame = {
@@ -40,6 +53,10 @@ export type Frame = {
   weights: number[];
   opacity: number;
   angle: number;
+  clock: number;
+  span: number;
+  motion: number;
+  depth: number;
   strength: number;
   light: boolean;
   stretch: number;
@@ -76,6 +93,11 @@ export function renderer(canvas: HTMLCanvasElement) {
   gl.useProgram(program);
   const loc = (key: string) => gl.getUniformLocation(program, key);
   const u = {
+    grid: loc("grid"),
+    corners: loc("corners[0]"),
+    extra: loc("extra"),
+    gesture: loc("gesture"),
+    clock: loc("clock"),
     scale: loc("scale"),
     center: loc("center"),
     direction: loc("direction"),
@@ -106,9 +128,34 @@ export function renderer(canvas: HTMLCanvasElement) {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   const data = new Float32Array(24);
+  const corners = new Float32Array(8);
+  let width = 0,
+    height = 0,
+    lastPoints: readonly Point[] = [];
+  let mesh = surface(lastPoints);
   return {
     backend: "WebGL 2",
-    upload(source: TexImageSource) {
+    upload(source: HTMLImageElement | ImageBitmap) {
+      const w =
+        source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+      const h =
+        source instanceof HTMLImageElement
+          ? source.naturalHeight
+          : source.height;
+      if (w === width && h === height) {
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          source,
+        );
+        return;
+      }
+      width = w;
+      height = h;
       gl.texImage2D(
         gl.TEXTURE_2D,
         0,
@@ -122,26 +169,48 @@ export function renderer(canvas: HTMLCanvasElement) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(u.scale, f.scale.x, f.scale.y);
       gl.uniform2f(u.center, f.center.x, f.center.y);
+      gl.uniform1i(u.grid, 0);
       gl.uniform1i(u.base, 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      const mesh = surface(f.points);
+      if (lastPoints !== f.points) {
+        mesh = surface(f.points);
+        lastPoints = f.points;
+      }
       if (mesh.vertices.length && f.opacity > 0) {
-        mesh.vertices.forEach(({ x, y, u, v }, i) => {
-          data[i * 4] = x;
-          data[i * 4 + 1] = y;
-          data[i * 4 + 2] = u;
-          data[i * 4 + 3] = v;
-        });
-        gl.bufferSubData(gl.ARRAY_BUFFER, 48, data);
+        const grid = mesh.kind === "quad" && mesh.area > 0.001;
+        if (grid) {
+          for (let j = 0; j < 4; j++) {
+            corners[2 * j] = f.points[j]!.x;
+            corners[2 * j + 1] = f.points[j]!.y;
+          }
+          gl.uniform1i(u.grid, 1);
+          gl.uniform2fv(u.corners, corners);
+          // The procedural grid uses gl_VertexID instead of the triangle buffer.
+          gl.disableVertexAttribArray(0);
+        } else {
+          mesh.vertices.forEach(({ x, y, u, v }, i) => {
+            data[i * 4] = x;
+            data[i * 4 + 1] = y;
+            data[i * 4 + 2] = u;
+            data[i * 4 + 3] = v;
+          });
+          gl.bufferSubData(gl.ARRAY_BUFFER, 48, data);
+        }
         gl.uniform1i(u.base, 0);
         gl.uniform1i(u.light, +f.light);
         gl.uniform1f(u.opacity, f.opacity * Math.min(1, mesh.area / 0.0018));
         gl.uniform1f(u.strength, f.strength);
         gl.uniform1f(u.angle, f.angle);
         gl.uniform1f(u.stretch, f.stretch);
-        gl.uniform3fv(u.weights, f.weights);
+        gl.uniform3f(u.weights, f.weights[0]!, f.weights[1]!, f.weights[2]!);
+        gl.uniform3f(u.extra, f.weights[3]!, f.weights[4]!, f.weights[5]!);
+        gl.uniform1f(u.clock, f.clock);
+        gl.uniform3f(u.gesture, f.span, f.motion, f.depth);
         gl.uniform2f(u.direction, Math.cos(f.angle), Math.sin(f.angle));
-        gl.drawArrays(gl.TRIANGLES, 3, 6);
+        if (grid) {
+          gl.drawArrays(gl.TRIANGLES, 0, 16 * 16 * 6);
+          gl.enableVertexAttribArray(0);
+        } else gl.drawArrays(gl.TRIANGLES, 3, 6);
       }
       return mesh.kind;
     },

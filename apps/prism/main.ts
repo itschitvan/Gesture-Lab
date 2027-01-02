@@ -1,8 +1,9 @@
 import { fallback } from "./fallback.ts";
 import { renderer } from "./render.ts";
 import { Camera } from "./camera.ts";
-import { clamp, dist, type Point, type Quad } from "./geometry.ts";
+import { clamp, type Point, type Quad } from "./geometry.ts";
 import { drawOverlay } from "./overlay.ts";
+import { material } from "./material.ts";
 import portrait from "./portrait.webp";
 
 const el = <T extends HTMLElement = HTMLButtonElement>(id: string) =>
@@ -13,7 +14,7 @@ const dlg = el<HTMLElement>("guideTitle").closest("dialog")!;
 const ctx = overlay.getContext("2d")!;
 const body = document.body,
   image = new Image();
-const names = ["Chroma", "Contour", "Thermal"];
+const names = ["Chroma", "Contour", "Thermal", "Liquid", "Foil", "Echo"];
 const buttons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-fx]"),
 );
@@ -29,9 +30,12 @@ let trim = 0,
   frozen = false,
   stretch = false,
   blend = 0;
-let weights = [1, 0, 0],
-  quad: Quad,
-  home: Quad;
+let markers = true,
+  skeleton = false,
+  capture = false,
+  missingSince = -1;
+const weights = [1, 0, 0, 0, 0, 0];
+let quad: Quad, home: Quad;
 let w = 0,
   h = 0,
   dpr = 1,
@@ -49,7 +53,9 @@ let center: Point,
   scale: Point,
   drag: { start: Point; points: Quad; index: number; id: number } | null = null;
 const pos = (x: number, y: number) => ({ x, y });
+let dirty = true;
 function resize() {
+  dirty = true;
   const changed = w !== innerWidth || h !== innerHeight;
   w = Math.max(1, innerWidth);
   h = Math.max(1, innerHeight);
@@ -89,6 +95,7 @@ function layout() {
   ];
 }
 function wake() {
+  dirty = true;
   body.classList.remove("fade");
   clearTimeout(fadeTimer);
   if (mode !== "home" && !dlg.open)
@@ -100,7 +107,12 @@ function wake() {
     }, 4800);
 }
 function choose(i: number) {
-  fx = (i + 3) % 3;
+  const n = gpu?.backend === "Canvas 2D" ? 3 : names.length;
+  fx = (i + n) % n;
+  el("more").textContent = fx >= 3 ? names[fx]! + " ⌄" : "More ⌄";
+  el("more").setAttribute("aria-pressed", String(fx >= 3));
+  el("palette").hidden = true;
+  el("more").setAttribute("aria-expanded", "false");
   buttons.forEach((b, j) => b.setAttribute("aria-pressed", String(j === fx)));
   el("variant").hidden = fx !== 1;
   wake();
@@ -110,15 +122,23 @@ function updateTools() {
   el("variant").textContent = light ? "Light" : "Dark";
   el("freeze").textContent = frozen ? "Resume" : "Freeze";
   el("tech").setAttribute("aria-pressed", String(technical));
+  el("tips").setAttribute("aria-pressed", String(markers));
+  el("bones").setAttribute("aria-pressed", String(skeleton));
   el("hud").hidden = !technical;
 }
 function reset() {
   trim = 0;
+  markers = true;
+  skeleton = capture = false;
+  missingSince = -1;
+  el("options").hidden = true;
+  el("settings").setAttribute("aria-expanded", "false");
   frozen = technical = light = stretch = false;
   drag = null;
   if (camera) {
     camera.paused = false;
-    camera.hands.slots = [null, null];
+    camera.reset();
+    lastProjection = -1;
   }
   layout();
   quad = home;
@@ -131,6 +151,8 @@ function reset() {
 }
 function change(next: typeof mode, reason = "") {
   camera?.stop();
+  lastSample = null;
+  lastProjection = -1;
   camera = null;
   const selected = fx;
   mode = next;
@@ -161,7 +183,7 @@ function change(next: typeof mode, reason = "") {
   }
 }
 function toggleFreeze() {
-  if (camera && !camera.ready) return;
+  if (camera && !camera.image) return;
   frozen = !frozen;
   if (frozen) freezeAt = performance.now();
   if (camera) camera.paused = frozen;
@@ -218,24 +240,76 @@ bind("reset", reset);
 bind("tech", data);
 bind("map", mapping);
 bind("variant", variant);
+function panel(id: string, trigger: string) {
+  const panel = el(id);
+  panel.hidden = !panel.hidden;
+  el(trigger).setAttribute("aria-expanded", String(!panel.hidden));
+}
+function clean() {
+  el("options").hidden = true;
+  el("settings").setAttribute("aria-expanded", "false");
+  body.classList.toggle("conceal");
+}
+function shot() {
+  if (mode !== "home" && (!camera || camera.image)) capture = true;
+}
+function save() {
+  capture = false;
+  art.toBlob((blob) => {
+    if (!blob) {
+      status.textContent = "Capture unavailable.";
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "PRISM-" + Date.now() + ".png";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+  });
+}
+bind("more", () => panel("palette", "more"));
+bind("settings", () => panel("options", "settings"));
+bind("tips", () => {
+  markers = !markers;
+  updateTools();
+});
+bind("bones", () => {
+  skeleton = !skeleton;
+  updateTools();
+});
+bind("clean", clean);
+bind("shot", shot);
+addEventListener("pointerdown", (e) => {
+  const target = e.target as Element;
+  if (target === art && body.classList.contains("conceal")) clean();
+  if (!target.closest("#palette,#more") && !el("palette").hidden)
+    panel("palette", "more");
+  if (!target.closest("#settings,#options") && !el("options").hidden)
+    panel("options", "settings");
+});
 dlg.onclose = wake;
 addEventListener("keydown", (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || dlg.open || e.repeat) return;
   if (e.key === " " && document.activeElement?.tagName === "BUTTON") return;
   const key = e.key.toLowerCase();
   wake();
-  if (/^[123]$/.test(key)) choose(+key - 1);
+  if (/^[1-6]$/.test(key)) choose(+key - 1);
   else if (key.startsWith("arrow"))
     choose(fx + (["arrowleft", "arrowup"].includes(key) ? -1 : 1));
   else if (key === "f") void full();
   else if (key === "escape") {
-    if (body.classList.contains("conceal")) body.classList.remove("conceal");
+    if (!el("palette").hidden) panel("palette", "more");
+    else if (!el("options").hidden) panel("options", "settings");
+    else if (body.classList.contains("conceal")) clean();
     else if (mode !== "home") change("home");
   } else if (key === "?") dlg.showModal();
   else if (mode === "home") return;
   else if (["+", "=", "-"].includes(key)) {
     trim = Math.max(-1, Math.min(1, trim + (key === "-" ? -0.1 : 0.1)));
-  } else if (key === "h") body.classList.toggle("conceal");
+  } else if (key === "h") clean();
+  else if (key === "i") el("tips").click();
+  else if (key === "s") el("bones").click();
+  else if (key === "p") shot();
   else if (key === "d") data();
   else if (key === " ") toggleFreeze();
   else if (key === "r") reset();
@@ -296,24 +370,43 @@ function diagnostics(
   kind: string,
   sample: ReturnType<Camera["hands"]["frame"]> | null,
 ) {
-  if (!technical || now - lastHud < 180) return;
+  if (!technical || body.classList.contains("conceal") || now - lastHud < 180)
+    return;
   lastHud = now;
-  const fmt = (v: Point) => v.x.toFixed(3) + " " + v.y.toFixed(3);
+  const fmt = (p: Point) => Math.round(p.x * w) + "," + Math.round(p.y * h);
   const lines = [
-    gpu.backend + " / trim " + Math.round(trim * 100) + "%",
-    names[fx] + " / " + kind + " / " + art.width + "×" + art.height,
-    fps
-      ? fps.toFixed(1) + " loop fps · " + (1000 / fps).toFixed(1) + " ms mean"
-      : "Measuring…",
-    camera
-      ? "Hands " +
-        camera.hands.detected +
-        " · Inference " +
-        (camera.inference?.toFixed(1) ?? "—") +
-        " ms"
-      : "Demo · pointer",
+    gpu.backend +
+      "  ·  " +
+      names[fx] +
+      "  /  " +
+      kind +
+      "  ·  " +
+      art.width +
+      "×" +
+      art.height,
+    "Render " +
+      fps.toFixed(1) +
+      " fps   " +
+      (camera
+        ? "Track " + camera.fps.toFixed(1) + " fps  " + camera.backend
+        : "Pointer demo"),
   ];
-  if (sample)
+  if (camera && sample) {
+    const age = Math.max(0, performance.now() - camera.captured);
+    lines.push(
+      "Inference " +
+        camera.inference?.toFixed(1) +
+        " ms   Frame age " +
+        Math.round(age) +
+        " ms",
+      (frozen ? "Frozen" : sample.state) +
+        "   " +
+        camera.hands.detected +
+        " detected   " +
+        camera.skipped +
+        " skipped",
+      "CSS px    raw  →  filtered  →  anchor",
+    );
     sample.live.forEach((hand, i) => {
       if (!hand) return;
       lines.push(
@@ -322,19 +415,31 @@ function diagnostics(
           hand.side +
           " label " +
           Math.round(hand.score * 100) +
-          "%",
+          "%" +
+          (hand.closed ? " · pinch" : "") +
+          (hand.time < camera!.captured ? " · held" : ""),
       );
-      for (const j of [4, 8])
+      for (const j of [4, 8]) {
+        const anchor = sample.quad?.[i ? (j === 4 ? 3 : 2) : j === 4 ? 0 : 1];
         lines.push(
           j +
-            " " +
+            "  " +
             fmt(sample.map(hand.points[j]!)) +
             " → " +
-            fmt(sample.map(j === 4 ? hand.thumb : hand.index)),
+            fmt(sample.map(hand.filtered[j]!)) +
+            " → " +
+            (anchor ? fmt(anchor) : "—"),
         );
+      }
     });
+  }
   el("hud").textContent = lines.join("\n");
 }
+let lastKind = "none",
+  lastSample: ReturnType<Camera["hands"]["frame"]> | null = null;
+let lastProjection = -1,
+  lastWidth = 0,
+  lastHeight = 0;
 let raf = 0,
   lastHud = 0;
 function draw(now: number) {
@@ -344,21 +449,46 @@ function draw(now: number) {
     t0 = now;
     frames = -1;
   }
-  frames++;
   if (now - t0 >= 1000) {
     fps = (frames * 1000) / (now - t0);
     frames = 0;
     t0 = now;
-    slow = fps < 28 ? slow + 1 : 0;
+    slow =
+      fps < 46 ? Math.max(0, slow) + 1 : fps > 57 ? Math.min(0, slow) - 1 : 0;
+    if (slow <= -8 && quality < 1) {
+      quality = Math.min(1, quality + 0.08);
+      slow = 0;
+      resize();
+    }
     if (gpu.backend !== "Canvas 2D" && slow >= 2 && quality > 0.64) {
       quality = Math.max(0.62, quality * 0.82);
       slow = 0;
       resize();
     }
   }
+  // On slow hardware prioritize the next camera pair over redundant animation.
+  if (
+    camera &&
+    camera.captured === videoTime &&
+    !dirty &&
+    !capture &&
+    (frozen || (camera.inference ?? 0) > 55) &&
+    weights[fx]! > 0.999 &&
+    Math.abs(blend - +stretch) < 0.001 &&
+    (frozen || camera.sampleTime(performance.now()) === videoTime)
+  ) {
+    diagnostics(now, lastKind, lastSample);
+    raf = requestAnimationFrame(draw);
+    return;
+  }
+  dirty = false;
+  frames++;
   if (!frozen && gpu.backend !== "Canvas 2D") clock += dt * 0.001;
   const k = reduced ? 1 : 1 - Math.exp(-dt / 90);
-  weights = weights.map((v, i) => v + ((i === fx ? 1 : 0) - v) * k);
+  for (let i = 0; i < weights.length; i++) {
+    const v = weights[i]!;
+    weights[i] = v + ((i === fx ? 1 : 0) - v) * k;
+  }
   blend += (+stretch - blend) * k;
   let points: Point[] = quad,
     dots: Point[] = quad,
@@ -379,64 +509,75 @@ function draw(now: number) {
   } else if (camera) {
     points = [];
     dots = [];
-    const video = camera.video;
-    if (camera.ready && video.readyState >= 2 && video.videoWidth > 0) {
-      if (videoTime < 0 || (!frozen && video.currentTime !== videoTime)) {
-        gpu.upload(video);
-        videoTime = video.currentTime;
+    const image = camera.image;
+    if (camera.ready && image) {
+      if (videoTime !== camera.captured) {
+        gpu.upload(image);
+        videoTime = camera.captured;
       }
-      const width = video.videoWidth,
-        height = video.videoHeight,
-        s = Math.max(w / width, h / height);
+      const { width, height } = image;
+      const s = Math.max(w / width, h / height);
       zoom = pos(-w / (width * s), h / (height * s));
       origin = pos(0.5, 0.5);
-      sample = camera.hands.frame(
-        frozen ? freezeAt : performance.now(),
-        { width, height },
-        { width: w, height: h },
-      );
+      const timestamp = frozen ? freezeAt : performance.now();
+      const projectionTime = camera.sampleTime(timestamp);
+      if (
+        projectionTime === lastProjection &&
+        lastWidth === w &&
+        lastHeight === h &&
+        lastSample
+      )
+        sample = lastSample;
+      else {
+        sample = camera.hands.frame(projectionTime, image, {
+          width: w,
+          height: h,
+        });
+        lastWidth = w;
+        lastHeight = h;
+        lastProjection = projectionTime;
+      }
       points = sample.quad ?? [];
       dots = sample.quad ?? sample.dots;
       opacity = sample.fade;
+      if (points.length) missingSince = -1;
+      else if (missingSince < 0) missingSince = timestamp;
       const msg = frozen
         ? "Frozen · Press Space to resume"
-        : !points.length
-          ? dots.length
-            ? "Bring your other hand into view."
-            : "Raise both hands with thumbs and index fingers apart."
-          : points.some((p) => p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1)
-            ? "Move your fingers toward the centre."
-            : "";
+        : missingSince >= 0 && timestamp - missingSince > 850
+          ? "Keep both thumbs and index fingers in view."
+          : "";
       if (msg !== status.textContent) status.textContent = msg;
     }
   }
-  const [a, b, c, d] = points;
-  let strength = 0,
-    angle = 0;
-  if (a && b && c && d) {
-    const px = (p: Point) => pos(p.x * w, p.y * h);
-    strength = clamp(
-      (dist(px(a), px(b)) + dist(px(c), px(d))) / (Math.min(w, h) * 0.78),
-    );
-    const dx = (d.x + c.x - b.x - a.x) * w,
-      dy = (d.y + c.y - b.y - a.y) * h;
-    angle = Math.atan2(dy, dx);
-  }
-  if (sample?.live[0] && sample.live[1])
-    strength = (sample.live[0].gap + sample.live[1].gap) * 0.5;
-  strength = clamp(strength + trim);
   const kind = gpu.draw({
+    ...material(points, sample, w, h, trim),
+    clock: reduced ? 0 : clock,
     points,
     center: origin,
     scale: zoom,
-    angle,
-    strength,
     weights,
     opacity,
     light,
     stretch: blend,
   });
-  drawOverlay(ctx, w, h, dots, points, sample, technical, !camera, opacity);
+  lastKind = kind;
+  lastSample = sample;
+  if (capture) save();
+  if (!body.classList.contains("conceal"))
+    drawOverlay(
+      ctx,
+      w,
+      h,
+      dots,
+      points,
+      sample,
+      technical,
+      !camera,
+      opacity,
+      markers,
+      skeleton,
+    );
   diagnostics(now, kind, sample);
   raf = requestAnimationFrame(draw);
 }
@@ -458,6 +599,7 @@ art.addEventListener("webglcontextlost", (e) => {
   fail(Error("Graphics connection lost. Reload to restart."));
 });
 addEventListener("resize", resize);
+document.addEventListener("fullscreenchange", resize);
 addEventListener("pagehide", stop);
 addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
@@ -477,6 +619,7 @@ async function start() {
   })
     ? renderer(art)
     : fallback(art);
+  el("more").hidden = gpu.backend === "Canvas 2D";
   image.src = portrait;
   await image.decode();
   resize();

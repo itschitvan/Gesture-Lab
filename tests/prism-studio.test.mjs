@@ -142,7 +142,7 @@ test("pinch scales with palm and guards zero or invalid widths", () => {
   assert.equal(pinch(0, 0, false).closed, false);
   assert.equal(pinch(0, NaN, false).gap, 0.5);
 });
-test("fingertips within pinch threshold form one triangular end", () => {
+test("pinch preserves both physical anchors until exact overlap", () => {
   const h = new Hands(),
     l = hand(0.8, "L"),
     r = hand(0.2, "R");
@@ -150,5 +150,105 @@ test("fingertips within pinch threshold form one triangular end", () => {
   l.points[17] = pt(0.85, 0.5);
   l.points[4] = pt(0.8, 0.36);
   h.feed([l, r], 10, 4 / 3);
-  assert.equal(surface(h.frame(11, size, size).quad).kind, "triangle");
+  const frame = h.frame(11, size, size);
+  assert.equal(frame.live[0].closed, true);
+  near(frame.quad[0].y, 0.36);
+  near(frame.quad[1].y, 0.35);
+  l.points[4] = l.points[8];
+  h.feed([l, r], 210, 4 / 3);
+  assert.equal(surface(h.frame(211, size, size).quad).kind, "triangle");
+});
+import { OneEuro } from "../apps/prism/tracking.ts";
+import { material } from "../apps/prism/material.ts";
+test("a partial crop is usable, stale packets and implausible jumps are not", () => {
+  const h = new Hands(),
+    a = hand(0.8, "R"),
+    b = hand(0.2, "L");
+  a.points[8] = pt(1.02, 0.1);
+  h.feed([a, b], 10);
+  const first = h.frame(10, size, size);
+  assert.equal(first.state, "paired");
+  near(first.quad[1].x, -0.02);
+  h.feed([], 9);
+  assert.equal(h.detected, 2);
+  h.feed([hand(0.35, "R"), b], 43);
+  assert.equal(h.frame(43, size, size).state, "hold");
+  h.feed([a, b], 76);
+  assert.equal(h.frame(76, size, size).state, "paired");
+  h.feed([b], 115);
+  assert.equal(h.frame(115, size, size).fade, 1);
+  assert.equal(h.frame(290, size, size).quad, null);
+  h.feed([a, b], 300);
+  assert.ok(h.frame(300, size, size).fade < 1);
+  assert.equal(h.frame(380, size, size).fade, 1);
+});
+test("stationary One Euro jitter attenuation and quick reversal at 30 and 60 Hz", () => {
+  for (const hz of [30, 60]) {
+    const f = new OneEuro(pt(0.5, 0.5));
+    let sum = 0;
+    for (let i = 0; i < 600; i++) {
+      const q = f.next(pt(0.5 + 0.002 * (-1) ** i, 0.5), 1000 / hz, 16 / 9);
+      sum += (q.x - 0.5) ** 2;
+    }
+    assert.ok(Math.sqrt(sum / 600) < 0.001);
+    for (const x of [0.65, 0.5, 0.35, 0.5]) {
+      const p = f.next(pt(x, 0.5), 1000 / hz, 16 / 9);
+      assert.ok(Math.abs(p.x - x) < 0.012);
+    }
+  }
+});
+test("reordered detection, noisy labels, corner identity and aspect-correct projection over 10,000 frames", () => {
+  const h = new Hands(),
+    sources = [
+      size,
+      { width: 1920, height: 1080 },
+      { width: 720, height: 1280 },
+    ];
+  for (let i = 0; i < 10000; i++) {
+    const s = sources[Math.floor(i / 500) % 3],
+      v = sources[Math.floor(i / 250) % 3];
+    const t = (i * 1000) / 30,
+      x = 0.77 + 0.1 * Math.sin(i * 0.014);
+    const a = hand(x, "R"),
+      b = hand(1 - x, "L");
+    if (i % 8 === 0) {
+      a.side = "L";
+      a.score = 0.51;
+    }
+    a.points[4] = pt(
+      x + 0.08 * Math.sin(i * 0.26),
+      0.49 + 0.15 * Math.cos(i * 0.26),
+    );
+    b.points[8] = pt(1 - x, 0.4 + 0.3 * Math.cos(i * 0.032));
+    h.feed(i % 2 ? [a, b] : [b, a], t, s.width / s.height);
+    const f = h.frame(t, s, v);
+    assert.equal(f.state, "paired");
+    assert.equal(f.live[0].filtered.length, 21);
+    assert.ok(f.live[0].points[9].x > 0.5);
+    const scale = Math.max(v.width / s.width, v.height / s.height);
+    for (const [k, j] of [
+      [0, 4],
+      [1, 8],
+      [2, 8],
+      [3, 4],
+    ]) {
+      const raw = f.live[k < 2 ? 0 : 1].filtered[j],
+        p = f.quad[k];
+      near(0.5 - ((p.x - 0.5) * v.width) / (s.width * scale), raw.x);
+      near(0.5 + ((p.y - 0.5) * v.height) / (s.height * scale), raw.y);
+    }
+    assert.ok(Number.isFinite(surface(f.quad).area));
+    assert.ok(
+      Object.values(material(f.quad, f, v.width, v.height)).every(
+        Number.isFinite,
+      ),
+    );
+  }
+});
+test("slow sensors do not trigger a permanent reacquisition fade", () => {
+  const h = new Hands();
+  for (const time of [10, 180, 365, 560]) {
+    h.feed([hand(0.7, "A"), hand(0.3, "B")], time);
+    assert.equal(h.frame(time, size, size).fade, 1);
+  }
 });

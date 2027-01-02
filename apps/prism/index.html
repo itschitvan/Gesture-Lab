@@ -109,15 +109,34 @@
             /></svg
           >Thermal
         </button>
+        <button id="more" aria-expanded="false" aria-controls="palette">
+          More ⌄
+        </button>
+        <div class="panel" id="palette" hidden>
+          <button aria-pressed="false" data-fx="3">Liquid</button>
+          <button aria-pressed="false" data-fx="4">Foil</button>
+          <button aria-pressed="false" data-fx="5">Echo</button>
+        </div>
       </div>
       <div class="tools activeOnly">
         <button id="map" title="Change texture mapping (M)">Window</button>
         <button id="variant" hidden>Dark</button>
         <button id="freeze" title="Freeze or resume (Space)">Freeze</button>
-        <button id="reset" title="Reset (R)">Reset</button>
-        <button id="tech" title="Diagnostics (D)" aria-pressed="false">
-          Data
+        <button id="shot" title="Save clean PNG (P)" aria-label="Save PNG">
+          <svg><use href="#cameraIcon" /></svg>
         </button>
+        <button id="settings" aria-expanded="false" aria-controls="options">
+          View ⌄
+        </button>
+        <div class="panel" id="options" hidden>
+          <button id="tips" aria-pressed="true">Fingertips</button>
+          <button id="bones" aria-pressed="false">Skeleton</button>
+          <button id="clean">Clean view</button>
+          <button id="reset" title="Reset (R)">Reset</button>
+          <button id="tech" title="Diagnostics (D)" aria-pressed="false">
+            Data
+          </button>
+        </div>
       </div>
       <span class="credit homeOnly">Chitvan Sharma</span>
     </footer>
@@ -139,10 +158,11 @@
       </p>
       <p>
         Chroma splits colour channels. Contour traces edges. Thermal colours
-        brightness and cannot measure temperature.
+        brightness and cannot measure temperature. In WebGL, open More for
+        liquid refraction, iridescent foil and pixelated mirror effects.
       </p>
       <dl>
-        <dt>1–3 / Arrows</dt>
+        <dt>1–6 / Arrows</dt>
         <dd>Choose an effect</dd>
         <dt>+ / −</dt>
         <dd>Adjust strength in WebGL</dd>
@@ -151,7 +171,9 @@
         <dt>M / V</dt>
         <dd>Mapping / contour tone</dd>
         <dt>F / H / D</dt>
-        <dd>Fullscreen / hide / data</dd>
+        <dd>Fullscreen / clean view / data</dd>
+        <dt>I / S / P</dt>
+        <dd>Fingertips / skeleton / save clean PNG</dd>
         <dt>Esc</dt>
         <dd>Close guide, show controls or exit</dd>
       </dl>
