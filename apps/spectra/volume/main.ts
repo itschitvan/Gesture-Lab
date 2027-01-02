@@ -1,3 +1,4 @@
+import { focusPoint } from "./search.ts";
 import "./style.css";
 import { openCamera, cameraMessage } from "../../../packages/camera/index.ts";
 import { scheduleFrames } from "../../../packages/vision/frames.ts";
@@ -66,27 +67,94 @@ let scheduler = new Scheduler(),
   tracking = new Registration();
 let cameraDraws = 0,
   queued = false;
+// #sample may already be in flight at pause. Only the committed
+// observation belongs to the pixels in #feed.
+let committed: Result | undefined;
+let lastProbe = -Infinity;
+let visible = false;
+const probe = document.createElement("canvas");
+const pixels = probe.getContext("2d", { willReadFrequently: true })!;
+function measureLayer() {
+  // Read before the WebGL back buffer is discarded. No camera, tint,
+  // brackets or controls contribute alpha to this small diagnostic sample.
+  const k = Math.min(1, 240 / Math.max(w, h));
+  probe.width = Math.max(1, Math.round(w * k));
+  probe.height = Math.max(1, Math.round(h * k));
+  pixels.drawImage(canvas, 0, 0, probe.width, probe.height);
+  const data = pixels.getImageData(0, 0, probe.width, probe.height).data;
+  let count = 0;
+  for (let i = 3; i < data.length; i += 4)
+    if (data[i]! > 24 && ++count >= 3) return true;
+  return false;
+}
 function resetTracks() {
+  committed = undefined;
+  visible = false;
+  lastProbe = -Infinity;
   version++;
   tracking = new Registration();
   windows.resetTracking();
   cursor.hidden = true;
   debug.getContext("2d")!.clearRect(0, 0, w, h);
   if (mode === "camera") {
-    scene.render(undefined, 0, []);
+    el("scan").hidden = true;
     feed.hidden = true;
     video.hidden = false;
   }
 }
-function renderLive() {
+function renderLive(force = false) {
   const palms = tracking.hands.tracks.filter((a) => a.seen === tracking.time);
-  scene.render(
-    tracking.head,
-    bones && tracking.rawFace.length ? 1.32 : 0,
-    bones ? palms.map((a) => ({ p: a.p, alpha: 1.12 })) : [],
+  const skull = tracking.rawFace.length ? tracking.head : undefined;
+  const draw = !!(
+    committed &&
+    bones &&
+    windows.rects.length &&
+    (skull || palms.length)
   );
+  el("scan").hidden = !draw;
+  if (draw) {
+    scene.render(
+      skull,
+      1.32,
+      palms.map((a) => ({ p: a.p, alpha: 1.12 })),
+      windows.rects,
+    );
+    cameraDraws++;
+    const now = performance.now();
+    if (force || now - lastProbe > 300) {
+      visible = measureLayer();
+      lastProbe = now;
+    }
+  } else {
+    visible = false;
+    lastProbe = -Infinity;
+  }
+  const state = worker?.recovered ? "CPU RECOVERY" : "LIVE";
+  el("status").textContent = [
+    state,
+    skull ? "FACE" : "",
+    palms.length ? palms.length + " HAND" + (palms.length > 1 ? "S" : "") : "",
+    visible ? "BONES" : "",
+    "SIMULATED",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   if (!stats.hidden) debugCanvas(debug, tracking);
-  cameraDraws++;
+}
+function liveTip() {
+  const hands = tracking.hands.tracks.some((a) => a.seen === tracking.time);
+  const face = tracking.rawFace.length > 0;
+  if (!bones) return "Bones are off · Select Bones to show the scan";
+  if (!face && !hands)
+    return "No face or hand found · Move closer and check lighting";
+  if (!windows.rects.length)
+    return "Open your hand, pinch, draw and release · Or drag with the mouse";
+  if (!visible)
+    return (
+      (face && hands ? "Face and hands" : face ? "Face only" : "Hands only") +
+      " tracked · No bones here. Move the window over the target"
+    );
+  return "";
 }
 function resize() {
   w = innerWidth;
@@ -99,11 +167,19 @@ function resize() {
     h,
     Math.min(devicePixelRatio, scheduler.resolution <= 640 ? 1 : 1.5),
   );
+  const saved = committed;
   resetTracks();
-  paint();
+  paint(false);
+  if (mode === "camera" && saved) {
+    committed = saved;
+    tracking.update(saved, feed, { width: w, height: h });
+    feed.hidden = false;
+    video.hidden = true;
+    renderLive(true);
+  }
 }
 let prevLayout = "";
-function paint() {
+function paint(redraw = true) {
   const layout = JSON.stringify([
     mode,
     windows.rects,
@@ -117,15 +193,20 @@ function paint() {
   el("mask").replaceChildren();
   if (mode === "home") return;
   windows.rects.forEach((r, i) => {
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    for (const [key, val] of Object.entries({
-      x: r.x,
-      y: r.y,
-      width: r.w,
-      height: r.h,
-    }))
-      rect.setAttribute(key, String(Math.round(val)));
-    el("mask").append(rect);
+    if (mode === "demo") {
+      const rect = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "rect",
+      );
+      for (const [key, val] of Object.entries({
+        x: r.x,
+        y: r.y,
+        width: r.w,
+        height: r.h,
+      }))
+        rect.setAttribute(key, String(Math.round(val)));
+      el("mask").append(rect);
+    }
     const div = document.createElement("div");
     div.className =
       "frame" +
@@ -146,6 +227,7 @@ function paint() {
   button("clear").disabled = !windows.rects.length;
   for (const id of ["add", "row", "column"])
     button(id).disabled = windows.rects.length >= limit;
+  if (mode === "camera" && redraw) renderLive(!windows.grip || paused);
 }
 function stop() {
   ++epoch;
@@ -161,6 +243,7 @@ function stop() {
 }
 function enter(m: typeof mode) {
   mode = m;
+  el("scan").hidden = m === "camera";
   paused = false;
   clock = 0;
   bones = true;
@@ -181,8 +264,8 @@ function enter(m: typeof mode) {
   processed = cameraDraws = 0;
   lastResult = delay = faceMs = handMs = 0;
   resize();
-  if (m === "camera") windows.clear();
-  else windows.reset();
+  if (m === "demo") windows.reset();
+  else windows.clear();
   paint();
   window.scrollTo(0, 0);
 }
@@ -240,8 +323,9 @@ function result(data: Result) {
     cursor.style.setProperty("--progress", windows.progress * 360 + "deg");
     cursor.dataset.action = windows.command ?? windows.state;
   }
-  paint();
-  renderLive();
+  committed = data;
+  paint(false);
+  renderLive(windows.state === "releasing");
 }
 async function start() {
   if (!scene.accelerated) {
@@ -296,7 +380,9 @@ async function start() {
       exit(
         e instanceof DOMException
           ? cameraMessage(e)
-          : "Camera or tracking unavailable. Try Chrome or Edge with graphics acceleration enabled.",
+          : e instanceof Error
+            ? e.message
+            : "Camera or tracking unavailable. Check worker and model files.",
       );
     }
   }
@@ -328,12 +414,20 @@ async function capture() {
       windows.resetTracking();
     }
     snapshot.drawImage(video, 0, 0);
-    const data = await worker.process(sample, t, scheduler.resolution);
+    const selected = windows.rects[windows.selected];
+    const focus = selected
+      ? focusPoint(sample, { width: w, height: h }, selected)
+      : undefined;
+    const data = await worker.process(sample, t, scheduler.resolution, focus);
     if (id === epoch && !paused && rev === version) result(data);
   } catch (e) {
     if (id === epoch) {
       console.error(e);
-      exit("Tracking interrupted. Start the camera again.");
+      exit(
+        e instanceof Error
+          ? e.message
+          : "Tracking interrupted. Start the camera again.",
+      );
     }
   } finally {
     if (id === epoch) {
@@ -360,9 +454,10 @@ function draw(t: number) {
     scene.render(head, bones ? 1.22 : 0, bones ? [{ p, alpha: 1 }] : []);
   } else {
     if (!ready) tip = "Loading local tracking models…";
-    else if (!lastResult) tip = "Finding your hands and face…";
-    else if (!windows.rects.length)
-      tip = "Pinch in open space, draw a rectangle, then release";
+    else if (!paused && t - (lastResult || started) > 2500)
+      tip =
+        "Waiting for camera or tracking · If this persists, stop and restart";
+    else if (!committed) tip = "Finding your hands and face…";
     else if (windows.command)
       tip =
         windows.command === "clear"
@@ -371,13 +466,15 @@ function draw(t: number) {
     else if (windows.grip) tip = "Release to place · " + windows.state;
     else if (!paused && t - lastResult > 1200)
       tip = "Waiting for a new camera frame…";
+    else tip = liveTip();
   }
   if (!tip && t - started < 10500)
     tip =
       mode === "camera"
         ? "Pinch a border to move or a corner to resize"
         : "Drag empty space to draw or grab a corner to resize";
-  if (paused) tip = "Paused";
+  if (paused)
+    tip = mode === "camera" && !visible ? "Paused · " + liveTip() : "Paused";
   if (el("tip").textContent !== tip) el("tip").textContent = tip;
   framesCount++;
   if (t - second >= 1000) {
@@ -403,6 +500,14 @@ function draw(t: number) {
               video.videoWidth +
               "×" +
               video.videoHeight,
+            "Layer   " +
+              (visible ? "pixels detected" : "empty") +
+              "   Windows " +
+              windows.rects.length,
+            "Search  face " +
+              (committed?.faceCrop ? "crop" : "full") +
+              " / hands " +
+              (committed?.handCrop ? "crop" : "full"),
             debugText(tracking, windows),
           ].join("\n");
     second = t;
@@ -454,8 +559,10 @@ button("pause").onclick = () => {
   cursor.hidden = true;
   paint();
   if (mode === "camera") {
-    if (paused) video.pause();
-    else {
+    if (paused) {
+      video.pause();
+      renderLive(true);
+    } else {
       resetTracks();
       video.play().catch(() => exit("Camera playback interrupted."));
     }
@@ -463,7 +570,8 @@ button("pause").onclick = () => {
   el("pause").textContent = paused ? "Resume" : "Pause";
 };
 button("reset").onclick = () => {
-  windows.reset();
+  if (mode === "camera") windows.clear();
+  else windows.reset();
   paint();
 };
 button("add").onclick = () => {
@@ -488,7 +596,7 @@ button("remove").onclick = () => {
 };
 button("overlay").onclick = () => {
   bones = !bones;
-  if (mode === "camera") renderLive();
+  if (mode === "camera") renderLive(true);
   el("overlay").setAttribute("aria-pressed", String(bones));
 };
 button("full").disabled = !document.fullscreenEnabled;
@@ -572,15 +680,31 @@ async function init() {
   try {
     scene = await createScene(canvas);
     enter("home");
+    if (scene.accelerated) {
+      scene.render(demo(w, h, 0, true).head, 1, []);
+      if (!measureLayer())
+        throw Error(
+          "WebGL produced an empty skull layer. Enable graphics acceleration and reload.",
+        );
+    } else
+      el("error").textContent =
+        "Live scanning requires WebGL 2. Enable graphics acceleration and reload. Demo only.";
     button("demo").disabled = button("start").disabled = false;
     addEventListener("resize", resize);
     frame = requestAnimationFrame(draw);
   } catch (e) {
     console.error(e);
     el("error").textContent =
-      "Could not load the skull. Check your connection and reload.";
+      e instanceof Error
+        ? e.message
+        : "Could not start WebGL or load the skull. Reload and check graphics acceleration.";
   }
 }
+canvas.addEventListener("webglcontextlost", () => {
+  cancelAnimationFrame(frame);
+  if (scene) exit("WebGL was lost. Reload to restart the anatomy renderer.");
+  button("start").disabled = button("demo").disabled = true;
+});
 function dispose() {
   stop();
   cancelAnimationFrame(frame);

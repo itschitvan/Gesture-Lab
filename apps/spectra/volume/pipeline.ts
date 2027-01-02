@@ -1,7 +1,13 @@
+import { Search, restore } from "./search.ts";
 import js from "@mediapipe/tasks-vision/vision_wasm_module_internal.js?url";
 import wasm from "@mediapipe/tasks-vision/vision_wasm_module_internal.wasm?url";
 import type { Observation } from "./tracking.ts";
-export type Result = Observation & { handMs: number; faceMs: number };
+export type Result = Observation & {
+  faceCrop: boolean;
+  handCrop: boolean;
+  handMs: number;
+  faceMs: number;
+};
 type Task = "hand" | "face";
 type Delegate = "GPU" | "CPU";
 
@@ -9,9 +15,13 @@ type Delegate = "GPU" | "CPU";
 // coordinator admits one immutable source frame and never queues camera frames.
 class TaskWorker {
   private worker?: Worker;
+  private kind: Task = "hand";
+  private warm = false;
   private accept?: (value: Partial<Result>) => void;
   private reject?: (e: Error) => void;
   start(kind: Task, delegate: Delegate) {
+    this.kind = kind;
+    this.warm = false;
     const w = (this.worker = new Worker(
       new URL("./vision.worker.ts", import.meta.url),
       { type: "module" },
@@ -28,8 +38,16 @@ class TaskWorker {
         js: url(js),
         wasm: url(wasm),
       },
-      45000,
+      90000,
     );
+  }
+  async detect(bitmap: ImageBitmap, t: number) {
+    // The first frame also initializes MediaPipe kernels.
+    const data = await this.send({ bitmap, t }, this.warm ? 10000 : 30000, [
+      bitmap,
+    ]);
+    this.warm = true;
+    return data;
   }
   send(
     message: Record<string, unknown>,
@@ -38,7 +56,13 @@ class TaskWorker {
   ) {
     return new Promise<Partial<Result>>((resolve, reject) => {
       const timer = setTimeout(
-        () => reject(Error("Tracker timed out")),
+        () =>
+          reject(
+            Error(
+              this.kind +
+                " tracker timed out. Check worker, WASM and model downloads and reload.",
+            ),
+          ),
         timeout,
       );
       this.accept = (value) => {
@@ -47,7 +71,15 @@ class TaskWorker {
       };
       this.reject = (e) => {
         clearTimeout(timer);
-        reject(e);
+        reject(
+          Error(
+            this.kind +
+              " tracker failed. Check worker, WASM and " +
+              this.kind +
+              ".task downloads and reload. " +
+              e.message.slice(0, 100),
+          ),
+        );
       };
       this.worker!.postMessage(message, transfer);
     });
@@ -63,9 +95,13 @@ export class Pipeline {
   private hands = new TaskWorker();
   private face = new TaskWorker();
   private stopped = false;
+  private faceSearch = new Search();
+  private handSearch = new Search();
+  recovered = false;
   delegate: Delegate = "CPU";
   private inFlight = false;
   async start(preferGPU: boolean) {
+    if (this.delegate === "GPU" && !preferGPU) this.recovered = true;
     this.delegate = preferGPU ? "GPU" : "CPU";
     try {
       await Promise.all([
@@ -88,34 +124,58 @@ export class Pipeline {
     frame: HTMLCanvasElement,
     t: number,
     quality: number,
+    focus?: { x: number; y: number },
   ): Promise<Result> {
     if (this.stopped || this.inFlight) throw Error("Tracker unavailable");
     this.inFlight = true;
     try {
-      const k = Math.min(1, quality / Math.max(frame.width, frame.height));
-      const options: ImageBitmapOptions = {
-        resizeWidth: Math.round(frame.width * k),
-        resizeHeight: Math.round(frame.height * k),
-        resizeQuality: "low",
-      };
-      const task = async (worker: TaskWorker) => {
-        const bitmap = await createImageBitmap(frame, options);
+      const head = this.faceSearch.next(
+        frame,
+        focus ?? { x: frame.width / 2, y: frame.height / 2 },
+      );
+      const palm = this.handSearch.next(frame, focus);
+      const task = async (worker: TaskWorker, crop: typeof head) => {
+        const { x, y, w, h } = crop;
+        const k = Math.min(1, quality / Math.max(w, h));
+        const bitmap = await createImageBitmap(frame, x, y, w, h, {
+          resizeWidth: Math.round(w * k),
+          resizeHeight: Math.round(h * k),
+          resizeQuality: "low",
+        });
         if (this.stopped) {
           bitmap.close();
           throw Error("Stopped");
         }
-        return worker.send({ bitmap, t }, 10000, [bitmap]);
+        return worker.detect(bitmap, t);
       };
-      const [h, f] = await Promise.all([task(this.hands), task(this.face)]);
+      const [h, f] = await Promise.all([
+        task(this.hands, palm),
+        task(this.face, head),
+      ]);
       if (h.t !== t || f.t !== t) throw Error("Mismatched camera frames");
-      return { ...h, ...f } as Result;
+      if (!h.hands || !h.sides || !h.scores)
+        throw Error("Hand tracker returned incomplete data.");
+      if (f.face && (f.face.length < 468 || f.matrix?.length !== 16))
+        throw Error(
+          "Face tracker returned no usable pose. Check the face model version.",
+        );
+      this.faceSearch.observe(head, !!f.face);
+      this.handSearch.observe(palm, h.hands.length > 0);
+      if (f.face) f.face = restore(f.face, head, frame);
+      h.hands = h.hands.map((points) => restore(points, palm, frame));
+      return {
+        ...h,
+        ...f,
+        faceCrop: head.w !== frame.width || head.h !== frame.height,
+        handCrop: palm.w !== frame.width || palm.h !== frame.height,
+      } as Result;
     } catch (e) {
       if (this.stopped || this.delegate === "CPU") throw e;
       this.hands.stop();
       this.face.stop();
       await this.start(false);
       this.inFlight = false;
-      return await this.process(frame, t, quality);
+      return await this.process(frame, t, quality, focus);
     } finally {
       this.inFlight = false;
     }

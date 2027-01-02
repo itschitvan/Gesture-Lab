@@ -1,13 +1,28 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { softwareRenderer } from "./software.ts";
-import { type XYZ } from "./scanner.ts";
+import type { Rect } from "../geometry.ts";
+import { limit, type XYZ } from "./scanner.ts";
 import { silhouette } from "./occlusion.ts";
 import type { Head } from "./pose.ts";
 export { headPose, type Head } from "./pose.ts";
-function material() {
+// One screen-space union shared by the skull, mandible and both hands.
+// The depth mask writes no color and does not require a separate clip.
+function aperture() {
+  return {
+    regionCount: { value: -1 },
+    regions: { value: Array.from({ length: limit }, () => new T.Vector4()) },
+    viewportScale: { value: new T.Vector3() },
+  };
+}
+type Aperture = ReturnType<typeof aperture>;
+function material(mask: Aperture) {
   return new T.ShaderMaterial({
-    uniforms: { power: { value: 1 }, lens: { value: new T.Vector3() } },
+    uniforms: {
+      ...mask,
+      power: { value: 1 },
+      lens: { value: new T.Vector3() },
+    },
     vertexShader: `varying vec3 n;
   uniform vec3 lens;
   void main(){
@@ -21,14 +36,31 @@ function material() {
     fragmentShader: `
   varying vec3 n;
   uniform float power;
+  uniform int regionCount;
+  uniform vec4 regions[${limit}];
+  uniform vec3 viewportScale;
   void main(){
+    if(regionCount>=0){
+      vec2 p=vec2(gl_FragCoord.x,viewportScale.z-gl_FragCoord.y)*viewportScale.xy;
+      bool covered=false;
+      for(int i=0;i<${limit};++i){
+        if(i>=regionCount) break;
+        vec4 bounds=regions[i];
+        if(all(greaterThanEqual(p,bounds.xy)) && all(lessThan(p,bounds.zw))){
+          covered=true;
+          break;
+        }
+      }
+      if(!covered) discard;
+    }
     vec3 N=normalize(n);
     float rim=pow(max(0.,1.-abs(N.z)),1.65);
     float diffuse=max(dot(N,normalize(vec3(-.48,.83,.3))),0.);
     float grain=fract(sin(dot(floor(gl_FragCoord.xy),vec2(17.13,35.08)))*12743.87);
     float v=(.113+.32*diffuse+1.15*rim+.035*grain+.06*pow(diffuse,5.))*power;
     vec3 c=mix(vec3(.63,.56,.91),vec3(.99,.975,1.),smoothstep(.15,.83,v));
-    gl_FragColor=vec4(c*v,1.);
+    vec3 bone=regionCount<0 ? c*v : c*min(1.,.115+v*1.04);
+    gl_FragColor=vec4(bone,1.);
   }`,
   });
 }
@@ -76,8 +108,8 @@ const wrist: [number, number][] = [
   [0.064, 0.303],
   [0.25, 0.343],
 ];
-function hand(scene: T.Scene) {
-  const mat = material(),
+function hand(scene: T.Scene, aperture: Aperture) {
+  const mat = material(aperture),
     group = new T.Group();
   scene.add(group);
   const mask = silhouette(scene);
@@ -135,22 +167,42 @@ function hand(scene: T.Scene) {
   return { pose, mat, mask };
 }
 export async function createScene(canvas: HTMLCanvasElement) {
-  const source = await new GLTFLoader().loadAsync(
-    new URL("./skull.glb", import.meta.url).href,
-  );
+  const source = await new GLTFLoader()
+    .loadAsync(new URL("./skull.glb", import.meta.url).href)
+    .catch(() => {
+      throw Error("Skull mesh failed to load. Check the GLB asset and reload.");
+    });
+  const mask = aperture();
   const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
   const renderer = context
     ? new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
     : null;
+  if (renderer)
+    renderer.debug.onShaderError = () => {
+      throw Error(
+        "WebGL could not compile the anatomy shaders. Enable graphics acceleration and reload.",
+      );
+    };
   const software = renderer ? null : softwareRenderer(canvas);
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(0, 1, 0, -1, 1, 6000);
   camera.position.z = 3000;
   const skull = new T.Group(),
     hinge = new T.Group(),
-    mat = material();
+    mat = material(mask);
   const cranium = source.scene.getObjectByName("Cranium") as T.Mesh,
     jaw = source.scene.getObjectByName("Mandible") as T.Mesh;
+  if (
+    ![cranium, jaw].every(
+      (m) =>
+        m?.isMesh &&
+        m.geometry.getAttribute("position")?.count &&
+        m.geometry.hasAttribute("normal"),
+    )
+  )
+    throw Error(
+      "Skull mesh is incomplete. Check the cranium and jaw GLB and reload.",
+    );
   cranium.material = jaw.material = mat;
   cranium.frustumCulled = jaw.frustumCulled = false;
   hinge.position.set(0, -0.036, -0.165);
@@ -158,11 +210,16 @@ export async function createScene(canvas: HTMLCanvasElement) {
   hinge.add(jaw);
   skull.add(cranium, hinge);
   scene.add(skull);
-  const hands = [hand(scene), hand(scene)];
+  const hands = [hand(scene, mask), hand(scene, mask)];
   function resize(w: number, h: number, ratio: number) {
     renderer?.setPixelRatio(ratio);
     renderer?.setSize(w, h, false);
     software?.resize(w, h);
+    mask.viewportScale.value.set(
+      w / canvas.width,
+      h / canvas.height,
+      canvas.height,
+    );
     camera.right = w;
     camera.bottom = -h;
     camera.updateProjectionMatrix();
@@ -171,7 +228,19 @@ export async function createScene(canvas: HTMLCanvasElement) {
     head: Head | undefined,
     alpha: number,
     palms: { p: XYZ[]; alpha: number }[],
+    rects?: Rect[],
   ) {
+    mask.regionCount.value = rects?.length ?? -1;
+    rects?.forEach((r, i) => {
+      const x = Math.round(r.x),
+        y = Math.round(r.y);
+      mask.regions.value[i]!.set(
+        x,
+        y,
+        x + Math.round(r.w),
+        y + Math.round(r.h),
+      );
+    });
     skull.visible = !!head && alpha > 0;
     if (head) {
       skull.position.set(head.x, -head.y, 0);

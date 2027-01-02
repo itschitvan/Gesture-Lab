@@ -274,7 +274,9 @@ export class Scanner {
       const prev = this.closed.get(id),
         span = palmSpan(p);
       const mid = { x: (p[4]!.x + p[8]!.x) / 2, y: (p[4]!.y + p[8]!.y) / 2 };
-      const closed = pinch(p, !!prev || this.lost?.grip.owner === id);
+      // A first observation in the hysteresis band is ambiguous.
+      // Require a fully released hand to arm a new gesture.
+      const closed = pinch(p, prev !== false || this.lost?.grip.owner === id);
       // A hand first detected closed is unarmed. Hysteresis only starts
       // after the first open observation or a recovered grip.
       if (prev !== undefined || !closed || this.lost?.grip.owner === id)
@@ -324,6 +326,10 @@ export class Scanner {
       }
       const valid =
         !fist &&
+        mid.x >= 0 &&
+        mid.x < this.width &&
+        mid.y >= 0 &&
+        mid.y < this.height &&
         reach > 0.91 &&
         (cmd || target || (!interior && this.rects.length < limit));
       if (
